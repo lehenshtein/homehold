@@ -29,6 +29,7 @@ New projects on this VPS use a dedicated `6xxx` block, kept separate from
 - `homehold-backend` -> host `127.0.0.1:6101` (container port 6101, `PORT` env)
 - `homehold-db` -> not published to the host by default
 - `dreich` (sibling repo) -> host `127.0.0.1:6001`
+- `foundry` (Foundry VTT, not in this repo — see "Foundry VTT" below) -> host `127.0.0.1:6200`
 
 ## Directory Structure
 
@@ -391,6 +392,28 @@ project**, not just Homehold itself. Only a `User` table exists right now.
   cross-schema foreign key or just by shared `user_id`
 
 Do not add project-specific tables to `schema.prisma` until this is decided.
+
+## Foundry VTT — hosted alongside (2026-12-01)
+
+Foundry Virtual Tabletop runs on the same VPS at
+`https://foundry.homehold.website`, linked from the landing page's project
+grid (`pages/landing.ts`, icon `assets/images/logo/foundry-logo.svg`). It
+is **not part of this repo** — it lives only on the VPS:
+
+- `/root/foundry/docker-compose.yml` — `felddy/foundryvtt:release` image,
+  container `foundry`, `127.0.0.1:6200` -> container `30000`, data in the
+  `foundry_foundry-data` named volume (`/data`: worlds, modules, config)
+- `/root/foundry/.env` (chmod 600) — `FOUNDRY_LICENSE_KEY`. The installed
+  zip is cached in the volume (`CONTAINER_CACHE=/data/container_cache`), so
+  restarts don't re-download. **To upgrade**, add a fresh timed
+  `FOUNDRY_RELEASE_URL=` (foundryvtt.com -> Purchased Licenses ->
+  Linux/NodeJS, valid 5 min) or `FOUNDRY_USERNAME`/`FOUNDRY_PASSWORD`, then
+  `docker compose up -d`; remove the one-time URL afterwards.
+- `/etc/nginx/sites-available/foundry.conf` — proxies to `:6200` with
+  websocket upgrade headers (Foundry requires them), `client_max_body_size
+  300M` for asset uploads; Let's Encrypt cert via certbot (expires
+  2027-03-01, auto-renew). Cloudflare record is DNS-only (grey cloud).
+- Installed version at setup: 14 build 371.
 
 ## Deploy
 

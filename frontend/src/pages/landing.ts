@@ -1,4 +1,5 @@
 import eneriLogo from '../assets/images/logo/eneri-logo.png';
+import foundryLogo from '../assets/images/logo/foundry-logo.svg';
 import { login, guestLogin, logout, changePassword, createUser, fetchMe, isLoggedIn, type CurrentUser } from '../auth';
 import { escapeHtml, formValue, onFormSubmit } from '../dom-utils';
 
@@ -18,6 +19,12 @@ const projects: PetProject[] = [
     description: 'TTRPG platform for finding players and games',
     url: 'https://eneri.com.ua',
     icon: eneriLogo,
+  },
+  {
+    name: 'Foundry VTT',
+    description: 'Virtual tabletop for our online games',
+    url: 'https://foundry.homehold.website',
+    icon: foundryLogo,
   },
 ];
 
