@@ -414,6 +414,37 @@ is **not part of this repo** — it lives only on the VPS:
   300M` for asset uploads; Let's Encrypt cert via certbot (expires
   2027-03-01, auto-renew). Cloudflare record is DNS-only (grey cloud).
 - Installed version at setup: 14 build 371.
+- Growth limits: container logs capped (`json-file`, 3 × 10 MB),
+  `CONTAINER_CACHE_SIZE=1` (only the current release zip is kept in cache).
+
+### Foundry backups (nightly, 04:30 Europe/Berlin)
+
+`/etc/cron.d/foundry-backup` -> `/root/foundry/backup.sh`, log at
+`/var/log/foundry-backup.log` (logrotate: monthly, 2 kept).
+- Archives `Config/` + `Data/` (worlds, systems, modules, assets) to
+  `/root/foundry/backups/foundry-YYYY-MM-DD_HHMM.tar.zst`; skips `Logs/` and
+  `container_cache/`.
+- **Stops the `foundry` container while archiving** (worlds are LevelDB —
+  live copies can be corrupt), then restarts it. Games running at 04:30
+  get kicked for the duration.
+- Hard caps: **max 2 archives, max 20 GiB total** (oldest pruned first; the
+  newest is always kept). A single archive that would exceed 20 GiB is cut
+  off mid-write and the run fails, so it can't fill the disk. Refuses to
+  start with < 25 GiB free disk.
+- Telegram on success/failure, using `TELEGRAM_TOKEN`/`TELEGRAM_CHANNEL_ID`
+  from `/root/foundry/backup.env` (chmod 600) — same bot/channel as the
+  GitHub deploy notifications, but those are GitHub secrets, so the values
+  had to be copied onto the VPS separately.
+- Restore: `docker stop foundry`, then
+  `zstd -dc <archive> | tar -x -C /var/lib/docker/volumes/foundry_foundry-data/_data`,
+  `docker start foundry`.
+
+### VPS swap
+
+4 GB `/swapfile` (in `/etc/fstab`), `vm.swappiness=10`
+(`/etc/sysctl.d/99-swap.conf`) — added 2026-12-01 as an OOM safety net
+(server had no swap; eneri-ssr + n8n + Foundry + Docker builds during a
+deploy could otherwise trigger the OOM killer).
 
 ## Deploy
 
