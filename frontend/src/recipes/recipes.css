@@ -34,7 +34,8 @@ body.kitchen {
   }
 }
 
-.kitchen a { color: inherit; }
+.kitchen a:not(.k-button) { color: inherit; }
+.kitchen a.k-button { display: inline-block; text-decoration: none; }
 
 .k-page {
   max-width: 1240px;
