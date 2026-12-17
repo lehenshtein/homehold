@@ -41,6 +41,7 @@ export const SITES: SiteConfig[] = [
     scope: 'slavic',
     urlFilter: notListing,
   },
+{ id: 'olgainthekitchen', sitemaps: ['https://www.olgainthekitchen.com/post-sitemap.xml'], scope: 'slavic', urlFilter: notListing },
   { id: 'recipesfromeurope', sitemaps: ['https://www.recipesfromeurope.com/post-sitemap.xml'], scope: 'slavic', urlFilter: notListing },
 ];
 
