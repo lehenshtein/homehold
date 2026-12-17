@@ -6,11 +6,11 @@ After=network-online.target
 Type=simple
 User=root
 Environment=HOME=/root
-Environment=PATH=/root/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PATH=/root/.local/bin:@NODE_DIR@:/usr/local/bin:/usr/bin:/bin
 Environment=AI_BRIDGE_SOCKET=/run/homehold-ai/bridge.sock
 Environment=AI_BRIDGE_WORKDIR=/var/lib/homehold-ai
 Environment=AI_BRIDGE_CONCURRENCY=2
-ExecStart=/usr/bin/env node /opt/homehold-ai-bridge/bridge.mjs
+ExecStart=@NODE@ /opt/homehold-ai-bridge/bridge.mjs
 Restart=always
 RestartSec=5
 # The socket's directory must survive restarts of this service (Docker
