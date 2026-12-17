@@ -7,6 +7,7 @@ import { dayString } from '../apps/recipe/lib/day';
 import { formatDailyPost } from '../apps/recipe/lib/telegram-format';
 import { fetchRecipeFromUrl } from '../apps/recipe/sources/jsonld';
 import { crawlSites } from '../apps/recipe/sources/sites';
+import { localizeImages } from '../apps/recipe/images';
 import { broadcastDaily, sendDailyTo, siteUrl } from '../apps/recipe/telegram';
 
 // Operator CLI for the recipes feature. In the container:
@@ -17,6 +18,7 @@ import { broadcastDaily, sendDailyTo, siteUrl } from '../apps/recipe/telegram';
 //   import <url>                     import one schema.org recipe page
 //   sites [--only ID] [--limit N] [--dry-run]  crawl the curated Slavic sites
 //                                    (sources/sites.ts; only new URLs)
+//   images [--limit N]               copy remote pictures to our uploads
 //   enrich [--limit N]               AI-fill time/difficulty/nutrition
 //   daily [--day YYYY-MM-DD] [--reset]  pick the nine and print the TG post
 //                                    (--reset re-picks, e.g. after taste edits)
@@ -47,6 +49,9 @@ async function main() {
       console.log(`${created ? 'created' : 'updated'} ${saved.id} ${saved.title}`);
       break;
     }
+    case 'images':
+      console.log(await localizeImages(Number(flag('limit')) || 5000, console.log));
+      break;
     case 'enrich':
       console.log(`enriched ${await enrichBatch(Number(flag('limit')) || 40)}`);
       break;
@@ -73,7 +78,7 @@ async function main() {
       break;
     }
     default:
-      console.log('usage: recipes <scrape|sites|import|enrich|daily|send|broadcast|stats> (see src/scripts/recipes.ts)');
+      console.log('usage: recipes <scrape|sites|images|import|enrich|daily|send|broadcast|stats> (see src/scripts/recipes.ts)');
       process.exitCode = 1;
   }
 }

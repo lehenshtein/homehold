@@ -1,5 +1,6 @@
 import { Cron } from 'croner';
 import { crawlSites } from './sources/sites';
+import { localizeImages } from './images';
 import { enrichBatch } from './ai/enrich';
 import { ensureDailyPicks } from './daily.service';
 import { scrapeMealDb } from './importer';
@@ -27,6 +28,10 @@ export function startRecipeJobs(): void {
   new Cron(process.env.SITES_CRON || '0 4 * * 0', opts, async () => {
     const reports = await crawlSites(() => undefined);
     console.log(`[jobs] sites ${JSON.stringify(reports.map((r) => [r.site, r.imported]))}`);
+  });
+  // New recipes from Monday's/Sunday's imports get local pictures overnight.
+  new Cron(process.env.IMAGES_CRON || '45 4 * * *', opts, async () => {
+    console.log(`[jobs] images ${JSON.stringify(await localizeImages(Number(process.env.IMAGES_DAILY_LIMIT) || 1500))}`);
   });
   new Cron(process.env.ENRICH_CRON || '15 3 * * *', opts, async () => {
     const n = await enrichBatch(Number(process.env.ENRICH_DAILY_LIMIT) || 160);

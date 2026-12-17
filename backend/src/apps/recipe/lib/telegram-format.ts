@@ -67,12 +67,14 @@ export function formatDailyPost(day: string, items: PostItem[], siteUrl: string)
 }
 
 /** sendMediaGroup payload: up to 9 photos with a tiny numbered caption each. */
-export function formatAlbum(items: PostItem[]): Array<{ type: 'photo'; media: string; caption: string }> {
+export function formatAlbum(items: PostItem[], siteUrl = ''): Array<{ type: 'photo'; media: string; caption: string }> {
+  // Local copies are site-relative (/api/uploads/...); Telegram needs absolute URLs.
+  const abs = (u: string) => (u.startsWith('/') ? `${siteUrl.replace(/\/$/, '')}${u}` : u);
   return items
     .map((item, i) => ({ item, n: i + 1 }))
     .filter(({ item }) => !!item.image)
     .slice(0, 10)
-    .map(({ item, n }) => ({ type: 'photo' as const, media: item.image!, caption: `${n}. ${item.title}` }));
+    .map(({ item, n }) => ({ type: 'photo' as const, media: abs(item.image!), caption: `${n}. ${item.title}` }));
 }
 
 export const WELCOME_TEXT = [

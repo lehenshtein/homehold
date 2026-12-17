@@ -133,9 +133,28 @@ function hue(s: string): number {
 // AI-written recipes have no photo: an elegant typographic plate instead.
 function picture(r: { title: string; image: string | null }, cls = ''): string {
   if (r.image) {
-    return `<img class="k-img ${cls}" src="${escapeHtml(r.image)}" alt="" loading="lazy" decoding="async" />`;
+    return `<img class="k-img ${cls}" src="${escapeHtml(r.image)}" alt="" data-title="${escapeHtml(r.title)}" loading="lazy" decoding="async" />`;
   }
   return `<div class="k-img k-plate ${cls}" style="--h:${hue(r.title)}"><span>${escapeHtml(r.title)}</span></div>`;
+}
+
+// A picture that fails to load (source site gone, blocked) becomes the same
+// typographic plate as a recipe without a picture. One capture-phase
+// listener: error events don't bubble.
+let plateFallbackInstalled = false;
+function installPlateFallback(): void {
+  if (plateFallbackInstalled) return;
+  plateFallbackInstalled = true;
+  document.addEventListener(
+    'error',
+    (e) => {
+      const img = e.target;
+      if (!(img instanceof HTMLImageElement) || !img.classList.contains('k-img')) return;
+      const extra = [...img.classList].filter((c) => c !== 'k-img').join(' ');
+      img.outerHTML = picture({ title: img.dataset.title ?? '', image: null }, extra);
+    },
+    true,
+  );
 }
 
 function url(params: { view?: View; r?: string | null; id?: string | null }): string {
@@ -888,6 +907,7 @@ function attachHandlers(): void {
 }
 
 export async function initRecipes(): Promise<void> {
+  installPlateFallback();
   readUrl();
   window.addEventListener('popstate', () => {
     readUrl();

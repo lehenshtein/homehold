@@ -28,7 +28,11 @@ export async function upsertRecipe(r: NormalizedRecipe, createdById?: string): P
   const content: Prisma.RecipeUpdateInput = {
     title: r.title,
     sourceUrl: r.sourceUrl,
-    image: r.image ?? existing.image,
+    // Keep our local copy (images.ts) while the source still points at the
+    // same remote picture; a new remote picture gets re-localized later.
+    ...(existing.imageSource && (!r.image || r.image === existing.imageSource)
+      ? {}
+      : { image: r.image ?? existing.image, imageSource: null }),
     cuisine: r.cuisine,
     categories: r.categories,
     exotic: r.exotic,

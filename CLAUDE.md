@@ -407,6 +407,16 @@ it on the landing page → **Access** (`GET /user/admin`,
   in the daily menu or the shared catalog list (only in favourites and the
   asker's AI history).
 
+### Local recipe pictures (`images.ts`, added 2026-12-17)
+Remote pictures are copied into the uploads volume (`r-<sha1>.<ext>`,
+magic-byte checked, ≤6 MB) and `Recipe.image` points at `/api/uploads/…`;
+the original URL stays in `imageSource` (the importer keeps the local copy
+while the source still serves the same URL). 403/404/410 or non-image →
+`image = null` (UI shows the typographic plate; the frontend also swaps any
+`<img class="k-img">` that fails to load for the plate). Nightly 04:45
+(`IMAGES_CRON`, `IMAGES_DAILY_LIMIT` 1500); by hand `recipes.js images`.
+Telegram albums absolutise site-relative pictures with `SITE_URL`.
+
 ### Curated Slavic sites (`sources/sites.ts`, added 2026-12-17)
 Sitemap crawl of a few English-language blogs (polonist, letthebakingbegin,
 alyonascooking, whereismyspoon, recipesfromeurope) through the JSON-LD

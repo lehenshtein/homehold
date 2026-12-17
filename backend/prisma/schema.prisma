@@ -123,6 +123,8 @@ model Recipe {
   sourceUrl   String?
   title       String
   image       String?
+  // Original remote URL once `image` points at our local copy (images.ts)
+  imageSource String?
   // Extra photos (own recipes): served paths like /api/uploads/<uuid>.jpg.
   // `image` is the cover; `photos` holds all of them, cover first.
   photos      String[]         @default([])

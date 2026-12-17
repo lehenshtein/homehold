@@ -48,7 +48,7 @@ export async function sendDailyTo(chatId: string, day: string = dayString()): Pr
     await tg('sendMessage', { chat_id: chatId, text: 'The recipe catalog is still empty — check back tomorrow.' });
     return;
   }
-  const album = formatAlbum(items);
+  const album = formatAlbum(items, siteUrl());
   if (album.length >= 2) {
     try {
       await tg('sendMediaGroup', { chat_id: chatId, media: album, disable_notification: true }, 60_000);
