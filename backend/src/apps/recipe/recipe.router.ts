@@ -1,5 +1,6 @@
 import express from 'express';
 import controller from './recipe.controller';
+import own from './own.controller';
 import { requireAdmin, requirePermission } from '../../middleware/Authentication';
 
 const router = express.Router();
@@ -12,11 +13,19 @@ router.use(requirePermission('recipes'));
 router.get('/', controller.list);
 router.get('/facets', controller.facets);
 router.get('/daily', controller.daily);
+router.get('/taste', controller.getTaste);
+router.put('/taste', controller.putTaste);
 router.get('/ai/quota', controller.aiQuota);
 router.get('/ai/history', controller.aiHistory);
 router.post('/ai', controller.aiSuggest);
 router.post('/import', requireAdmin, controller.importUrl);
+// Our own recipes + photo upload (raw image body, browser-resized).
+router.post('/upload', express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: '8mb' }), own.upload);
+router.post('/own', own.create);
+router.put('/own/:id', own.update);
+router.delete('/own/:id', own.remove);
 router.get('/:id', controller.read);
+router.get('/:id/similar', own.similar);
 router.post('/:id/favorite', controller.addFavorite);
 router.delete('/:id/favorite', controller.removeFavorite);
 

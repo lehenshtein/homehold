@@ -10,6 +10,8 @@ import { dayString } from './lib/day';
 import { CATEGORIES } from './lib/types';
 import { claimSlot, getQuota, releaseSlot } from './quota';
 import { fetchRecipeFromUrl } from './sources/jsonld';
+import { CUISINE_GROUPS, TasteProfileData } from './lib/taste';
+import { loadTaste, saveTaste, scoringContext } from './taste.service';
 
 // All routes run behind requirePermission('recipes'), so req.user is set.
 
@@ -43,14 +45,15 @@ function int(v: unknown): number | null {
  * GET /recipe — filters (all optional, combined with AND):
  *   search, category (csv; recipe must have ALL), difficulty (csv; ANY),
  *   cuisine (csv; ANY), maxMinutes, maxCalories, minProtein, exotic=1,
- *   favorites=1, includeAi=1, sort=title|quick|light|new, page, pageSize
+ *   favorites=1, includeAi=1, sort=title|taste|quick|light|new, source=own, page, pageSize
  */
 const list = async (req: AuthRequest, res: Response) => {
   const user = req.user!;
   const q = req.query;
   const and: Prisma.RecipeWhereInput[] = [];
 
-  if (q.includeAi !== '1' && q.favorites !== '1') and.push({ source: { not: 'ai' } });
+  if (q.source === 'own') and.push({ source: 'own' });
+  else if (q.includeAi !== '1' && q.favorites !== '1') and.push({ source: { not: 'ai' } });
   const search = typeof q.search === 'string' ? q.search.trim().slice(0, 80) : '';
   if (search) {
     // Title, cuisine or any ingredient. Ingredients are JSON, which Prisma
@@ -87,6 +90,19 @@ const list = async (req: AuthRequest, res: Response) => {
   const page = int(q.page) ?? 1;
   const where: Prisma.RecipeWhereInput = { AND: and };
 
+  // "Our taste": rank by household affinity. Scored in JS over the filtered
+  // set (a few hundred rows at most), then paginated here.
+  if (q.sort === 'taste') {
+    const ctx = await scoringContext();
+    const rows = await prisma.recipe.findMany({ where, select: { ...SUMMARY_SELECT, ingredients: true } });
+    const ranked = rows
+      .map((r) => ({ r, a: ctx.score(r) }))
+      .sort((x, y) => y.a - x.a || x.r.title.localeCompare(y.r.title))
+      .slice((page - 1) * pageSize, page * pageSize)
+      .map(({ r: { ingredients: _i, ...summary } }) => summary);
+    return res.status(200).json({ total: rows.length, page, pageSize, items: await withFavorites(user.id, ranked) });
+  }
+
   const [total, recipes] = await Promise.all([
     prisma.recipe.count({ where }),
     prisma.recipe.findMany({ where, select: SUMMARY_SELECT, orderBy, skip: (page - 1) * pageSize, take: pageSize }),
@@ -108,6 +124,33 @@ const facets = async (_req: AuthRequest, res: Response) => {
     categories: CATEGORIES.map((c) => ({ value: c, count: cat.get(c) ?? 0 })).filter((c) => c.count > 0),
     cuisines: [...cui.entries()].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count),
   });
+};
+
+/** GET /recipe/taste — the household profile + what the editor needs. */
+const getTaste = async (_req: AuthRequest, res: Response) => {
+  const [profile, recipes] = await Promise.all([
+    loadTaste(),
+    prisma.recipe.findMany({ where: { source: { not: 'ai' } }, select: { cuisine: true } }),
+  ]);
+  const counts = new Map<string, number>();
+  for (const r of recipes) if (r.cuisine) counts.set(r.cuisine, (counts.get(r.cuisine) ?? 0) + 1);
+  return res.status(200).json({
+    profile,
+    groups: Object.entries(CUISINE_GROUPS).map(([id, g]) => ({
+      id,
+      label: g.label,
+      cuisines: g.cuisines,
+      count: g.cuisines.reduce((n, c) => n + (counts.get(c) ?? 0), 0),
+    })),
+    cuisines: [...counts.entries()].map(([value, count]) => ({ value, count })).sort((a, b) => a.value.localeCompare(b.value)),
+    categories: CATEGORIES,
+  });
+};
+
+/** PUT /recipe/taste — replace the profile (sanitized). Shared by the household. */
+const putTaste = async (req: AuthRequest, res: Response) => {
+  const profile = await saveTaste((req.body ?? {}) as Partial<TasteProfileData>, req.user!.id);
+  return res.status(200).json({ profile });
 };
 
 /** GET /recipe/daily?day=YYYY-MM-DD — the nine, grouped by tier. */
@@ -132,8 +175,17 @@ const read = async (req: AuthRequest, res: Response) => {
   const favorite = !!(await prisma.recipeFavorite.findUnique({
     where: { userId_recipeId: { userId: req.user!.id, recipeId: recipe.id } },
   }));
-  const { createdById: _c, enrichedAt, ...rest } = recipe;
-  return res.status(200).json({ ...rest, estimated: !enrichedAt && recipe.source !== 'web', favorite });
+  const { createdById, enrichedAt, ...rest } = recipe;
+  const author = createdById && recipe.source === 'own'
+    ? (await prisma.user.findUnique({ where: { id: createdById }, select: { username: true } }))?.username ?? null
+    : null;
+  return res.status(200).json({
+    ...rest,
+    estimated: !enrichedAt && recipe.source !== 'web' && recipe.source !== 'own',
+    favorite,
+    author,
+    canEdit: recipe.source === 'own' && (createdById === req.user!.id || req.user!.role === 'admin'),
+  });
 };
 
 const addFavorite = async (req: AuthRequest, res: Response) => {
@@ -250,4 +302,4 @@ const importUrl = async (req: AuthRequest, res: Response) => {
   }
 };
 
-export default { list, facets, daily, read, addFavorite, removeFavorite, aiQuota, aiHistory, aiSuggest, importUrl };
+export default { list, facets, getTaste, putTaste, daily, read, addFavorite, removeFavorite, aiQuota, aiHistory, aiSuggest, importUrl };

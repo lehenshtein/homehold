@@ -407,8 +407,38 @@ it on the landing page → **Access** (`GET /user/admin`,
   in the daily menu or the shared catalog list (only in favourites and the
   asker's AI history).
 
+### Our taste + our own recipes (added 2026-12-17)
+- **`TasteProfile`** (single row `id='household'`, shared by everyone with
+  access; `lib/taste.ts`): per-cuisine-group / cuisine / dish-type levels
+  `-3 never · -1 less · 0 · 1 more · 2 love` (a specific cuisine overrides
+  its group; groups in `CUISINE_GROUPS`, default `group:slavic = 2`), loved
+  and avoided ingredients, free-text notes. `GET|PUT /recipe/taste`.
+- **Own recipes** (`source: 'own'`, `own.controller.ts`): written by hand on
+  `/recipes?view=edit`, up to 6 photos (`Recipe.photos`, cover = `image`).
+  Photos are resized in the browser (≤1600px JPEG, EXIF dropped —
+  `recipes/image.ts`), `POST /recipe/upload` takes the raw body, checks
+  magic bytes (JPEG/PNG/WebP only), stores `<uuid>.<ext>` in `UPLOAD_DIR`
+  (`homehold_uploads` volume at `/data/uploads`), served publicly by
+  unguessable name at `/api/uploads/…` (an `<img>` can't send the auth
+  header). Edit/delete: author or admin; dropped photos are deleted.
+  Enrichment fills only fields the cook left empty. Own recipes are never
+  in the daily menu (that's for discovery) nor in the AI catalog lines.
+- **How they steer picks**: `taste.service.ts scoringContext()` →
+  affinity = cuisine level ×1.2 + dish-type levels + loved ingredients +
+  household favourites' cuisines + **similarity to our own recipes**
+  (`lib/similarity.ts`: Jaccard over key ingredients, staples ignored,
+  +cuisine/category bonus; ×4, capped +2.5). Used by the daily picker
+  (`affinity × 0.9` in the score; "never" cuisines/types and avoided
+  ingredients are filtered out), by `GET /recipe?sort=taste` (Browse
+  default "Our taste"), and `GET /recipe/:id/similar` ("More like this").
+  The AI prompt gets `describeTaste()` + favourites + our recipes' titles
+  and key ingredients. Own recipe pages have "Find more like this with AI"
+  (prefills the Ask AI prompt; still uses a pick).
+- After editing taste mid-morning, re-pick today's nine with
+  `recipes.js daily --reset` (otherwise it applies from tomorrow).
+
 ### Jobs (`scheduler.ts`, croner, `RECIPES_TZ` default Europe/Kyiv)
-Only when `RECIPES_JOBS=true` (prod): 07:30 daily nine + broadcast, 03:15
+Only when `RECIPES_JOBS=true` (prod): 09:00 daily nine + broadcast, 03:15
 enrich up to `ENRICH_DAILY_LIMIT` (160), Monday 03:00 TheMealDB refresh.
 Telegram long polling only when `TELEGRAM_POLLING=true` — **one process per
 bot token**, so never enable it in dev while prod runs.
@@ -416,7 +446,7 @@ bot token**, so never enable it in dev while prod runs.
 ### Telegram (`telegram.ts`, `lib/telegram-format.ts`)
 `/start` subscribes and sends today's menu, `/stop`, `/today`. Morning post
 = a 9-photo album (3×3 grid) + an HTML text message with numbered links to
-`/recipes?r=<id>`. A 403 (bot blocked) deactivates the subscriber. Text is
+`/recipes?r=<id>`, sent at 09:00. A 403 (bot blocked) deactivates the subscriber. Text is
 built by pure functions and **pinned by snapshot tests**, so a format change
 has to be accepted on purpose (`npx vitest run -u`).
 
@@ -460,7 +490,7 @@ Servings scaling + fraction formatting in `recipes/scale.ts`.
 ### Operator CLI
 `docker exec homehold-backend node build/scripts/recipes.js <cmd>` (dev:
 `npm run recipes -- <cmd>` in backend): `scrape [--limit N] [--dry-run]`,
-`import <url>`, `enrich [--limit N]`, `daily [--day D]` (prints the post),
+`import <url>`, `enrich [--limit N]`, `daily [--day D] [--reset]` (prints the post),
 `send <chatId>`, `broadcast`, `stats`.
 
 ### Test harness
@@ -477,6 +507,8 @@ Servings scaling + fraction formatting in `recipes/scale.ts`.
 - `npm run test:live` (backend) — real TheMealDB + 3 real recipe sites.
   Run before touching scrapers; failures mean a site changed.
 - `npm test` (frontend) — scaling/formatting.
+- `node scripts/shots-ours.mjs <dir> <photo>` (frontend) — taste editor +
+  own recipe with photos; writes data, dev stack only.
 - `npm run shots -- <dir> [ai]` (frontend, Playwright) — logs in, walks
   every view, asserts search keeps focus / servings scale / favourites
   save, writes desktop + mobile screenshots, prints console errors.

@@ -10,6 +10,9 @@ import {
   type AiAnswer, type Difficulty, type Facets, type Filters, type Quota, type RecipeDetail, type RecipeSummary, type Tier,
 } from '../recipes/api';
 import { formatAmount, scaleFactor, scaleIngredient } from '../recipes/scale';
+import { newEditor, renderEditor, wireEditor, type EditorState } from '../recipes/ours';
+import { renderTaste, wireTaste } from '../recipes/taste-view';
+import type { TasteProfile, TasteResponse } from '../recipes/api';
 
 // homehold.website/recipes — one page, several views, URL-addressable via
 // query params (?view=browse, ?r=<id>) so Telegram links open a recipe
@@ -17,7 +20,8 @@ import { formatAmount, scaleFactor, scaleIngredient } from '../recipes/scale';
 // rule: anything typed into (search, AI prompt) is never re-rendered while
 // focused — only its result containers are (setHtml).
 
-type View = 'today' | 'browse' | 'favorites' | 'ai';
+type View = 'today' | 'browse' | 'ours' | 'edit' | 'favorites' | 'taste' | 'ai';
+const VIEWS: View[] = ['today', 'browse', 'ours', 'edit', 'favorites', 'taste', 'ai'];
 
 interface State {
   checking: boolean;
@@ -40,10 +44,18 @@ interface State {
   answer: AiAnswer | null;
   aiError: string | null;
   showFilters: boolean;
+  ours: RecipeSummary[] | null;
+  editId: string | null;
+  editor: EditorState | null;
+  taste: TasteResponse | null;
+  tasteDraft: TasteProfile | null;
+  similar: RecipeSummary[] | null;
+  photoIndex: number;
+  aiPrefill: string;
 }
 
 const EMPTY_FILTERS: Filters = {
-  search: '', category: [], difficulty: [], cuisine: '', maxMinutes: null, maxCalories: null, exotic: false, sort: 'title',
+  search: '', category: [], difficulty: [], cuisine: '', maxMinutes: null, maxCalories: null, exotic: false, sort: 'taste',
 };
 
 const state: State = {
@@ -67,6 +79,14 @@ const state: State = {
   answer: null,
   aiError: null,
   showFilters: false,
+  ours: null,
+  editId: null,
+  editor: null,
+  taste: null,
+  tasteDraft: null,
+  similar: null,
+  photoIndex: 0,
+  aiPrefill: '',
 };
 
 const TIER_COPY: Record<Tier, { title: string; sub: string }> = {
@@ -118,10 +138,11 @@ function picture(r: { title: string; image: string | null }, cls = ''): string {
   return `<div class="k-img k-plate ${cls}" style="--h:${hue(r.title)}"><span>${escapeHtml(r.title)}</span></div>`;
 }
 
-function url(params: { view?: View; r?: string | null }): string {
+function url(params: { view?: View; r?: string | null; id?: string | null }): string {
   const p = new URLSearchParams();
   if (params.r) p.set('r', params.r);
   else if (params.view && params.view !== 'today') p.set('view', params.view);
+  if (params.id && !params.r) p.set('id', params.id);
   const q = p.toString();
   return `/recipes${q ? `?${q}` : ''}`;
 }
@@ -136,7 +157,7 @@ function card(r: RecipeSummary, opts: { reason?: string; n?: number } = {}): str
   return `
     <article class="k-card">
       <a class="k-card-link" href="${url({ r: r.id })}" data-open="${r.id}">
-        <div class="k-card-media">${picture(r)}${r.source === 'ai' ? '<span class="k-badge">AI</span>' : ''}</div>
+        <div class="k-card-media">${picture(r)}${r.source === 'ai' ? '<span class="k-badge">AI</span>' : r.source === 'own' ? '<span class="k-badge ours">Ours</span>' : ''}</div>
         <div class="k-card-body">
           ${opts.n ? `<span class="k-num">${String(opts.n).padStart(2, '0')}</span>` : ''}
           <h3 class="k-card-title">${escapeHtml(r.title)}</h3>
@@ -160,7 +181,7 @@ function loading(text = 'Setting the table…'): string {
 
 function renderHeader(): string {
   const tab = (v: View, label: string, extra = '') =>
-    `<a href="${url({ view: v })}" data-view="${v}" class="k-tab${state.view === v && !state.recipeId ? ' active' : ''}">${label}${extra}</a>`;
+    `<a href="${url({ view: v })}" data-view="${v}" class="k-tab${(state.view === v || (v === 'ours' && state.view === 'edit')) && !state.recipeId ? ' active' : ''}">${label}${extra}</a>`;
   const left = state.quota ? `<span class="k-count">${state.quota.remaining}</span>` : '';
   return `
     <header class="k-header">
@@ -168,7 +189,9 @@ function renderHeader(): string {
       <nav class="k-nav">
         ${tab('today', 'Today')}
         ${tab('browse', 'Browse')}
+        ${tab('ours', 'Ours')}
         ${tab('favorites', 'Favourites')}
+        ${tab('taste', 'Our taste')}
         ${tab('ai', 'Ask AI', left)}
       </nav>
       <div class="k-user"><a href="/">${escapeHtml(state.user?.username ?? '')}</a></div>
@@ -250,7 +273,7 @@ function renderFilterPanel(): string {
         <h4>Sort</h4>
         <select id="k-sort" class="k-select">
           ${(
-            [['title', 'A–Z'], ['quick', 'Quickest first'], ['light', 'Lightest first'], ['new', 'Newest']] as const
+            [['taste', 'Our taste'], ['title', 'A–Z'], ['quick', 'Quickest first'], ['light', 'Lightest first'], ['new', 'Newest']] as const
           ).map(([v, l]) => `<option value="${v}"${f.sort === v ? ' selected' : ''}>${l}</option>`).join('')}
         </select>
       </div>
@@ -313,7 +336,7 @@ function renderAi(): string {
       <p class="k-eyebrow">Ask the kitchen</p>
       <h1>What do you feel like?</h1>
       <form id="k-ask" class="k-ask">
-        <textarea name="prompt" id="k-prompt" rows="3" maxlength="500" placeholder="Ingredients you have, a mood, a diet, how much time…" ${out ? 'disabled' : ''}></textarea>
+        <textarea name="prompt" id="k-prompt" rows="3" maxlength="500" placeholder="Ingredients you have, a mood, a diet, how much time…" ${out ? 'disabled' : ''}>${escapeHtml(state.aiPrefill)}</textarea>
         <div class="k-ask-foot">
           <span class="k-quota">${q ? (out ? `No AI picks left today. Back after ${resets}.` : `${q.remaining} of ${q.limit} AI picks left today`) : ''}</span>
           <button type="submit" class="k-button" ${out || state.asking ? 'disabled' : ''}>Find recipes</button>
@@ -355,13 +378,18 @@ function renderDetail(): string {
   return `
     <article class="k-recipe">
       <a href="${url({ view: state.view })}" data-back class="k-link k-back">← Back</a>
-      <div class="k-recipe-hero">${picture(r, 'hero')}</div>
+      <div class="k-recipe-hero">${picture({ title: r.title, image: r.photos?.[state.photoIndex] ?? r.image }, 'hero')}</div>
+      ${r.photos && r.photos.length > 1 ? `<div class="k-gallery">${r.photos.map((p, i) => `<button type="button" class="k-gallery-thumb${i === state.photoIndex ? ' on' : ''}" data-photo="${i}" aria-label="Photo ${i + 1}"><img src="${escapeHtml(p)}" alt="" loading="lazy" /></button>`).join('')}</div>` : ''}
       <header class="k-recipe-head">
         <div class="k-recipe-title">
           <p class="k-eyebrow">${r.categories.map((c) => escapeHtml(CATEGORY_LABELS[c] ?? c)).join(' · ')}</p>
           <h1>${escapeHtml(r.title)}</h1>
+          ${r.source === 'own' ? `<p class="k-byline">One of ours${r.author ? ` · added by ${escapeHtml(r.author)}` : ''}</p>` : ''}
         </div>
-        ${heart(r, true)}
+        <div class="k-recipe-actions">
+          ${r.canEdit ? `<a class="k-button ghost small" href="${url({ view: 'edit', id: r.id })}" data-nav>Edit</a>` : ''}
+          ${heart(r, true)}
+        </div>
       </header>
       <dl class="k-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')}</dl>
       ${r.estimated ? '<p class="k-fineprint">Time, effort and nutrition are estimates.</p>' : ''}
@@ -383,7 +411,31 @@ function renderDetail(): string {
           ${r.sourceUrl ? `<p class="k-source"><a href="${escapeHtml(r.sourceUrl)}" target="_blank" rel="noopener noreferrer">Original recipe at ${escapeHtml(new URL(r.sourceUrl).hostname.replace(/^www\./, ''))} ↗</a></p>` : r.source === 'ai' ? '<p class="k-source">Written by the AI kitchen.</p>' : ''}
         </section>
       </div>
+      <section class="k-similar">
+        <div class="k-tier-head">
+          <h2>${r.source === 'own' ? 'More like this one' : 'You might also like'}</h2>
+          ${r.source === 'own' ? `<button type="button" class="k-button ghost" id="k-ai-like" data-title="${escapeHtml(r.title)}">Find more like this with AI</button>` : ''}
+        </div>
+        <div id="k-similar">${renderSimilar()}</div>
+      </section>
     </article>`;
+}
+
+function renderSimilar(): string {
+  if (!state.similar) return loading('Looking for relatives…');
+  if (!state.similar.length) return '<p class="k-empty">Nothing close in the catalogue yet.</p>';
+  return `<div class="k-grid k-grid-3">${state.similar.slice(0, 6).map((r) => card(r)).join('')}</div>`;
+}
+
+function renderOurs(): string {
+  return `
+    <section class="k-hero compact">
+      <p class="k-eyebrow">What we cook and love</p>
+      <h1>Our recipes</h1>
+      <p class="k-lede">The dishes we make ourselves. They teach the kitchen our taste: the daily nine and the AI look for things like these.</p>
+      <p><a class="k-button" href="${url({ view: 'edit' })}" data-nav>Add a recipe</a></p>
+    </section>
+    ${!state.ours ? loading() : state.ours.length === 0 ? '<p class="k-empty">No recipes of our own yet — add the first one.</p>' : grid(state.ours)}`;
 }
 
 function renderGate(): string {
@@ -427,6 +479,9 @@ function renderUnsafe(): void {
   const main = state.recipeId
     ? renderDetail()
     : state.view === 'browse' ? renderBrowse()
+    : state.view === 'ours' ? renderOurs()
+    : state.view === 'edit' ? (state.editor ? renderEditor(state.editor, (state.facets?.cuisines ?? []).map((c) => c.value), state.editId ? url({ r: state.editId }) : url({ view: 'ours' })) : loading())
+    : state.view === 'taste' ? renderTaste(state.taste, state.tasteDraft, state.taste?.profile.updatedAt ?? null)
     : state.view === 'favorites' ? renderFavorites()
     : state.view === 'ai' ? renderAi()
     : renderToday();
@@ -436,7 +491,7 @@ function renderUnsafe(): void {
       ${renderHeader()}
       ${state.error ? `<p class="k-error">${escapeHtml(state.error)}</p>` : ''}
       <main class="k-main">${main}</main>
-      <footer class="k-footer">Recipes from TheMealDB and their original authors. Homehold Kitchen.</footer>
+      <footer class="k-footer">Recipes from TheMealDB, their original authors, and us. Homehold Kitchen.</footer>
     </div>`;
   attachHandlers();
 }
@@ -467,7 +522,21 @@ function loadView(): void {
   if (state.recipeId) {
     const id = state.recipeId;
     state.detail = null;
+    state.similar = null;
+    state.photoIndex = 0;
     state.checked = new Set();
+    void recipesApi
+      .similar(id)
+      .then((list) => {
+        if (state.recipeId !== id) return;
+        state.similar = list;
+        setHtml('k-similar', renderSimilar());
+        attachCardHandlers();
+      })
+      .catch(() => {
+        state.similar = [];
+        setHtml('k-similar', renderSimilar());
+      });
     void guard(async () => {
       const r = await recipesApi.get(id);
       if (state.recipeId !== id) return;
@@ -487,6 +556,25 @@ function loadView(): void {
       state.list = list;
     });
   }
+  if (state.view === 'ours') void guard(async () => { state.ours = (await recipesApi.list({ own: true, sort: 'new' })).items; });
+  if (state.view === 'edit') {
+    const id = state.editId;
+    state.editor = null;
+    void guard(async () => {
+      const [facets, recipe] = await Promise.all([state.facets ? Promise.resolve(state.facets) : recipesApi.facets(), id ? recipesApi.get(id) : Promise.resolve(null)]);
+      state.facets = facets;
+      if (state.editId !== id || state.view !== 'edit') return;
+      if (recipe && !recipe.canEdit) throw new Error('Only whoever added this recipe (or an admin) can edit it');
+      state.editor = newEditor(recipe);
+    });
+  }
+  if (state.view === 'taste') {
+    void guard(async () => {
+      const t = await recipesApi.taste();
+      state.taste = t;
+      state.tasteDraft = structuredClone(t.profile);
+    });
+  }
   if (state.view === 'favorites') void guard(async () => { state.favorites = (await recipesApi.list({ favorites: true })).items; });
   if (state.view === 'ai') {
     void guard(async () => {
@@ -501,7 +589,8 @@ function readUrl(): void {
   const p = new URLSearchParams(window.location.search);
   state.recipeId = p.get('r');
   const v = p.get('view');
-  state.view = v === 'browse' || v === 'favorites' || v === 'ai' ? v : 'today';
+  state.view = VIEWS.includes(v as View) ? (v as View) : 'today';
+  state.editId = p.get('id');
 }
 
 function navigate(href: string): void {
@@ -677,6 +766,47 @@ function attachHandlers(): void {
       navigate(a.getAttribute('href')!);
     }),
   );
+  document.querySelectorAll<HTMLAnchorElement>('[data-nav], [data-editor-cancel]').forEach((a) =>
+    a.addEventListener('click', (e) => {
+      if (e.metaKey || e.ctrlKey) return;
+      e.preventDefault();
+      navigate(a.getAttribute('href')!);
+    }),
+  );
+  document.querySelectorAll<HTMLButtonElement>('[data-photo]').forEach((b) =>
+    b.addEventListener('click', () => {
+      state.photoIndex = Number(b.dataset.photo);
+      const hero = document.querySelector<HTMLImageElement>('.k-recipe-hero img');
+      const src = state.detail?.photos[state.photoIndex];
+      if (hero && src) hero.src = src;
+      document.querySelectorAll('[data-photo]').forEach((x) => x.classList.toggle('on', x === b));
+    }),
+  );
+  document.getElementById('k-ai-like')?.addEventListener('click', (e) => {
+    const title = (e.currentTarget as HTMLElement).dataset.title ?? '';
+    state.aiPrefill = `Something new in the spirit of our “${title}” — similar ingredients or feel, but a dish we haven’t cooked yet.`;
+    navigate(url({ view: 'ai' }));
+  });
+  if (state.view === 'edit' && state.editor) {
+    wireEditor({
+      editor: () => state.editor,
+      done: (id) => {
+        state.editor = null;
+        state.ours = null;
+        navigate(id ? url({ r: id }) : url({ view: 'ours' }));
+      },
+    });
+  }
+  if (state.view === 'taste') {
+    wireTaste({
+      data: () => state.taste,
+      draft: () => state.tasteDraft,
+      saved: (profile) => {
+        if (state.taste) state.taste.profile = { ...profile, updatedAt: new Date().toISOString() };
+        state.tasteDraft = structuredClone(profile);
+      },
+    });
+  }
   document.querySelector<HTMLAnchorElement>('[data-back]')?.addEventListener('click', (e) => {
     e.preventDefault();
     if (history.length > 1 && document.referrer.startsWith(location.origin)) history.back();
@@ -743,6 +873,7 @@ function attachHandlers(): void {
       try {
         const answer = await recipesApi.ask(prompt);
         state.answer = answer;
+        state.aiPrefill = '';
         if (answer.quota) state.quota = answer.quota;
         state.history = await recipesApi.history().catch(() => state.history);
       } catch (err) {

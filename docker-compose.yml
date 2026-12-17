@@ -36,6 +36,8 @@ services:
     # only way the container reaches the VPS's `claude` CLI. No TCP port.
     volumes:
       - /run/homehold-ai:/run/homehold-ai
+      # Photos of our own recipes (recipe/own.controller.ts, UPLOAD_DIR)
+      - homehold_uploads:/data/uploads
 
   homehold-frontend:
     build: ./frontend
@@ -46,3 +48,4 @@ services:
 
 volumes:
   homehold_pgdata:
+  homehold_uploads:

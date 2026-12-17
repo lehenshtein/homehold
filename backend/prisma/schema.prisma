@@ -113,7 +113,9 @@ enum RecipeDifficulty {
 
 model Recipe {
   id          String           @id @default(uuid())
-  // 'mealdb' | 'web' (schema.org JSON-LD import) | 'ai' (generated)
+  // 'mealdb' | 'web' (schema.org JSON-LD import) | 'ai' (generated) |
+  // 'own' (written by the household — the taste references, see
+  // lib/similarity.ts)
   source      String
   // Stable id within the source (mealdb idMeal, canonical URL for 'web',
   // uuid for 'ai'), so re-scraping upserts instead of duplicating.
@@ -121,6 +123,9 @@ model Recipe {
   sourceUrl   String?
   title       String
   image       String?
+  // Extra photos (own recipes): served paths like /api/uploads/<uuid>.jpg.
+  // `image` is the cover; `photos` holds all of them, cover first.
+  photos      String[]         @default([])
   cuisine     String?
   // Normalized lowercase categories: soup, dessert, meat, fish, side, ...
   categories  String[]         @default([])
@@ -209,4 +214,14 @@ model AppState {
   key       String   @id
   value     String
   updatedAt DateTime @updatedAt
+}
+
+// The household's shared taste profile ("Our taste" page). Single row,
+// id = 'household'. `data` is lib/taste.ts TasteProfileData (sanitized on
+// write). Shapes the daily nine, the "Our taste" sort and AI prompts.
+model TasteProfile {
+  id          String   @id
+  data        Json
+  updatedById String?
+  updatedAt   DateTime @updatedAt
 }

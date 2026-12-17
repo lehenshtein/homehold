@@ -9,7 +9,7 @@ import { broadcastDaily, startPolling } from './telegram';
 // are RECIPES_TZ wall-clock. Controlled by RECIPES_JOBS=true so local dev
 // and tests never scrape, call the AI or message Telegram by accident.
 //
-//   DAILY_CRON   (default 07:30)  pick the nine + Telegram broadcast
+//   DAILY_CRON   (default 09:00)  pick the nine + Telegram broadcast
 //   ENRICH_CRON  (default 03:15)  AI-enrich up to ENRICH_DAILY_LIMIT recipes
 //   SCRAPE_CRON  (default Mon 03:00) refresh TheMealDB catalog
 
@@ -26,7 +26,7 @@ export function startRecipeJobs(): void {
     const n = await enrichBatch(Number(process.env.ENRICH_DAILY_LIMIT) || 160);
     console.log(`[jobs] enriched ${n}`);
   });
-  new Cron(process.env.DAILY_CRON || '30 7 * * *', opts, async () => {
+  new Cron(process.env.DAILY_CRON || '0 9 * * *', opts, async () => {
     await ensureDailyPicks();
     const report = await broadcastDaily();
     console.log(`[jobs] daily broadcast ${JSON.stringify(report)}`);

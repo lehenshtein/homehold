@@ -5,6 +5,8 @@ import { finalizeRecipe } from '../lib/normalize';
 import { CATEGORIES, Difficulty, Ingredient } from '../lib/types';
 import { callBridge } from './bridge';
 import { SUGGEST_SYSTEM, suggestPrompt, suggestSchema } from './prompts';
+import { describeTaste } from '../lib/taste';
+import { favoriteSignals, loadTaste, ownReferences } from '../taste.service';
 
 interface GeneratedRecipe {
   title: string;
@@ -37,7 +39,7 @@ export const MAX_PROMPT_LENGTH = 500;
 
 export async function buildCatalogLines(): Promise<string[]> {
   const recipes = await prisma.recipe.findMany({
-    where: { source: { not: 'ai' } },
+    where: { source: { notIn: ['ai', 'own'] } },
     select: { id: true, title: true, cuisine: true, categories: true, difficulty: true, totalMinutes: true, calories: true },
     orderBy: { title: 'asc' },
   });
@@ -47,9 +49,18 @@ export async function buildCatalogLines(): Promise<string[]> {
 }
 
 export async function suggestRecipes(userId: string, request: string): Promise<SuggestResult> {
-  const catalog = await buildCatalogLines();
+  const [catalog, taste, signals, own] = await Promise.all([buildCatalogLines(), loadTaste(), favoriteSignals(), ownReferences()]);
+  const ownText = own.length
+    ? `\nDishes they cook themselves and love (the best guide to their taste; suggest things in this spirit, not these exact dishes):\n${own
+        .slice(0, 30)
+        .map((r) => `- ${r.title}${r.cuisine ? ` (${r.cuisine})` : ''}: ${[...r.keys].slice(0, 8).join(', ')}`)
+        .join('\n')}`
+    : '';
+  const tasteText = (describeTaste(taste, signals.titles) + ownText).trim();
   const { data } = await callBridge<SuggestOutput>({
-    system: SUGGEST_SYSTEM,
+    system: tasteText
+      ? `${SUGGEST_SYSTEM}\n\nThe household's taste (use it to rank and to shape new recipes, unless the request says otherwise; avoided ingredients are hard constraints):\n${tasteText}`
+      : SUGGEST_SYSTEM,
     prompt: suggestPrompt(request, catalog),
     schema: suggestSchema,
     model: process.env.AI_MODEL || 'sonnet',

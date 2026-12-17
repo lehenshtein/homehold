@@ -1,3 +1,5 @@
+import os from 'os';
+import path from 'path';
 import { defineConfig } from 'vitest/config';
 
 // Test harness (see CLAUDE.md "Recipes — test harness"):
@@ -20,6 +22,7 @@ export default defineConfig({
       AI_DAILY_LIMIT: '3',
       TELEGRAM_POLLING: 'false',
       RECIPES_JOBS: 'false',
+      UPLOAD_DIR: path.join(os.tmpdir(), 'homehold-test-uploads'),
     },
     globalSetup: ['test/helpers/global-setup.ts'],
     // Integration files share one database: run files sequentially.

@@ -2,8 +2,14 @@ import prisma from '../../library/prisma';
 import { Candidate, pickDaily, Tier } from './lib/daily';
 import { dayString, shiftDay } from './lib/day';
 import { PostItem } from './lib/telegram-format';
+import { scoringContext } from './taste.service';
 
 const RECENT_DAYS = 21;
+
+/** Drop a day's picks so the next request re-picks (e.g. after editing the taste profile). */
+export async function resetDailyPicks(day: string = dayString()): Promise<number> {
+  return (await prisma.dailyPick.deleteMany({ where: { day } })).count;
+}
 
 /**
  * The day's nine, created on first request and then fixed: the site, the
@@ -12,14 +18,22 @@ const RECENT_DAYS = 21;
 export async function ensureDailyPicks(day: string = dayString()): Promise<PostItem[]> {
   const existing = await prisma.dailyPick.count({ where: { day } });
   if (existing === 0) {
+    const ctx = await scoringContext();
     const candidates: Candidate[] = (
       await prisma.recipe.findMany({
-        // AI-generated recipes are personal answers, not catalog content.
-        where: { source: { not: 'ai' } },
-        select: { id: true, difficulty: true, exotic: true, totalMinutes: true, categories: true, cuisine: true, image: true, calories: true },
+        // AI answers are personal; our own recipes are already known —
+        // the daily nine is for discovering new dishes *like* them.
+        where: { source: { notIn: ['ai', 'own'] } },
+        select: {
+          id: true, difficulty: true, exotic: true, totalMinutes: true, categories: true, cuisine: true, image: true,
+          calories: true, ingredients: true,
+        },
       })
-    ).map((r) => ({
-      id: r.id,
+    )
+      // "Never" cuisines/types and avoided ingredients never reach the menu.
+      .filter((r) => !ctx.excluded(r))
+      .map((r) => ({
+        id: r.id,
       difficulty: r.difficulty,
       exotic: r.exotic,
       totalMinutes: r.totalMinutes,
@@ -27,6 +41,7 @@ export async function ensureDailyPicks(day: string = dayString()): Promise<PostI
       cuisine: r.cuisine,
       hasImage: !!r.image,
       hasCalories: r.calories !== null,
+      affinity: ctx.score(r),
     }));
 
     const recent = await prisma.dailyPick.findMany({

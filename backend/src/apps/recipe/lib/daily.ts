@@ -18,6 +18,8 @@ export interface Candidate {
   cuisine: string | null;
   hasImage: boolean;
   hasCalories: boolean;
+  // Household taste (lib/taste.ts affinity), roughly -4..+5; 0 = neutral.
+  affinity?: number;
 }
 
 export interface Pick {
@@ -89,22 +91,27 @@ export function pickDaily(day: string, candidates: Candidate[], recentIds: Set<s
         // quality bonuses: has a photo (it's a picture-first site), has
         // nutrition; then the day's random key breaks ties.
         const quality = (c.hasImage ? 1.5 : 0) + (c.hasCalories ? 0.5 : 0);
-        return { c, score: fit + quality + r * 1.2 };
+        // Taste outweighs quality and most of the daily randomness, so a
+        // "love" cuisine shows up most days without making menus identical.
+        return { c, score: fit + quality + (c.affinity ?? 0) * 0.9 + r * 1.2 };
       })
       .filter((x) => Number.isFinite(x.score) && !taken.has(x.c.id))
       .sort((a, b) => b.score - a.score);
 
     const chosen: Candidate[] = [];
     const usedCats = new Set<string>();
-    const usedCuisines = new Set<string>();
-    // Pass 1: fresh + varied (no repeated main category, and for the
-    // adventurous tier no repeated cuisine). Pass 2: fresh only. Pass 3:
+    const usedCuisines = new Set<string>(); // per tier
+    // Pass 1: fresh + varied (no repeated main category or cuisine within
+    // the tier). Pass 2: fresh, distinct cuisines. Pass 3: fresh only. Pass 4:
     // allow repeats from recent days if the catalog is that thin.
     const passes: Array<(c: Candidate) => boolean> = [
       (c) =>
         !recentIds.has(c.id) &&
         !usedCats.has(mainCategory(c)) &&
-        (tier !== 'adventurous' || !c.cuisine || !usedCuisines.has(c.cuisine)),
+        // never the same cuisine twice in a tier on the first pass
+        (!c.cuisine || !usedCuisines.has(c.cuisine)),
+      // then allow a repeated category, but still no repeated cuisine
+      (c) => !recentIds.has(c.id) && (!c.cuisine || !usedCuisines.has(c.cuisine)),
       (c) => !recentIds.has(c.id),
       () => true,
     ];

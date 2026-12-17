@@ -34,7 +34,10 @@ export async function enrichBatch(limit: number, log: (m: string) => void = cons
     where: { enrichedAt: null },
     orderBy: { createdAt: 'asc' },
     take: limit,
-    select: { id: true, title: true, servings: true, ingredients: true, steps: true, calories: true },
+    select: {
+      id: true, title: true, servings: true, ingredients: true, steps: true, calories: true,
+      source: true, prepMinutes: true, cookMinutes: true,
+    },
   });
   let done = 0;
 
@@ -52,6 +55,23 @@ export async function enrichBatch(limit: number, log: (m: string) => void = cons
       for (const r of batch) {
         const e = byId.get(r.id);
         if (!e) continue;
+        if (r.source === 'own') {
+          // The cook's own numbers win: only fill what they left empty.
+          const prep = r.prepMinutes ?? e.prepMinutes;
+          const cook = r.cookMinutes ?? e.cookMinutes;
+          await prisma.recipe.update({
+            where: { id: r.id },
+            data: {
+              prepMinutes: prep,
+              cookMinutes: cook,
+              totalMinutes: prep + cook,
+              ...(r.calories ? {} : { calories: e.caloriesPerServing, protein: e.proteinGrams, fat: e.fatGrams, carbs: e.carbsGrams }),
+              enrichedAt: new Date(),
+            },
+          });
+          done++;
+          continue;
+        }
         await prisma.recipe.update({
           where: { id: r.id },
           data: {

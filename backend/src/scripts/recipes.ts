@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import prisma from '../library/prisma';
 import { enrichBatch } from '../apps/recipe/ai/enrich';
-import { ensureDailyPicks } from '../apps/recipe/daily.service';
+import { ensureDailyPicks, resetDailyPicks } from '../apps/recipe/daily.service';
 import { scrapeMealDb, upsertRecipe } from '../apps/recipe/importer';
 import { dayString } from '../apps/recipe/lib/day';
 import { formatDailyPost } from '../apps/recipe/lib/telegram-format';
@@ -15,7 +15,8 @@ import { broadcastDaily, sendDailyTo, siteUrl } from '../apps/recipe/telegram';
 //   scrape [--limit N] [--dry-run]   pull TheMealDB into the catalog
 //   import <url>                     import one schema.org recipe page
 //   enrich [--limit N]               AI-fill time/difficulty/nutrition
-//   daily [--day YYYY-MM-DD]         pick the nine and print the TG post
+//   daily [--day YYYY-MM-DD] [--reset]  pick the nine and print the TG post
+//                                    (--reset re-picks, e.g. after taste edits)
 //   send <chatId> [--day ...]        send the post to one chat (testing)
 //   broadcast                        send to all active subscribers
 //   stats                            catalog numbers
@@ -44,6 +45,7 @@ async function main() {
       console.log(`enriched ${await enrichBatch(Number(flag('limit')) || 40)}`);
       break;
     case 'daily':
+      if (process.argv.includes('--reset')) console.log(`reset ${await resetDailyPicks(day)} picks for ${day}`);
       console.log(formatDailyPost(day, await ensureDailyPicks(day), siteUrl()));
       break;
     case 'send':

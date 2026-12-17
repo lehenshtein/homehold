@@ -15,7 +15,7 @@ export interface Ingredient {
 export type Difficulty = 'easy' | 'medium' | 'hard';
 
 export interface NormalizedRecipe {
-  source: 'mealdb' | 'web' | 'ai';
+  source: 'mealdb' | 'web' | 'ai' | 'own';
   sourceId: string;
   sourceUrl: string | null;
   title: string;
