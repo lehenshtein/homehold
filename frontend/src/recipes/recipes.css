@@ -839,3 +839,23 @@ body.kitchen {
   .k-chat-fab span { display: none; }
   .k-chat-fab { padding: 0.95rem; }
 }
+
+/* ---------- Kitchen notes (from the AI chat) ---------- */
+
+.k-notes {
+  margin: 2rem 0 0;
+  padding: 1rem 1.2rem;
+  border-left: 3px solid var(--k-accent);
+  background: var(--k-accent-soft);
+  border-radius: var(--k-radius);
+  font-size: 0.9rem;
+}
+.k-notes h3 {
+  margin: 0 0 0.5rem;
+  font: 500 0.72rem/1.2 var(--k-sans);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--k-accent);
+}
+.k-notes p { margin: 0 0 0.6rem; }
+.k-notes p:last-child { margin-bottom: 0; }

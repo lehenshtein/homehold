@@ -33,6 +33,8 @@ export interface RecipeDetail extends Omit<RecipeSummary, 'favorite'> {
   /** The caller marked it "Not for us" (steers the whole household away). */
   disliked: boolean;
   dislikeReason: string | null;
+  /** Remarks from the Kitchen AI chat (checks, corrections, tips) */
+  kitchenNotes: string | null;
   photos: string[];
   author: string | null;
   canEdit: boolean;

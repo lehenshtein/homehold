@@ -510,20 +510,27 @@ don't count. `CHAT_MODEL` (default sonnet).
   msgs), the recipe open on screen, household taste + "Not for us" go into
   the prompt. Interrupted turns are failed on server start.
 - **Tools** (`tools.ts`, validated, run as the user): `search_recipes`,
-  `get_recipe`, `read_url`, `save_recipe` (English; `sourceUrl` only if read
+  `get_recipe`, `read_url`, `add_kitchen_note`, `save_recipe` (English; `sourceUrl` only if read
   in this chat; duplicate URL → returns the existing one; no URL → `own`),
   `update_recipe`, `delete_recipe` (only recipes the user added, or admin),
   `set_favorite`, `mark_not_for_us`. Actions are stored on the message and
   shown as cards.
 - **URL safety** (`net.ts`): http(s), ports 80/443, no credentials, every
   redirect hop must resolve to public IPs (no localhost/LAN/Docker/metadata),
-  size caps, robots.txt honoured (Claude/Anthropic groups, else `*`).
+  size caps. robots.txt is deliberately NOT consulted for the chat (owner's
+  call, 2026-12-18: one page a household member shared, like a browser);
+  the bulk weekly crawler (`sources/sites.ts`) still honours it.
   Known gap: DNS-rebinding window between check and fetch. Tests set
   `CHAT_ALLOW_PRIVATE_URLS=1` to use a local fake site.
 - Page text is untrusted: prompt wraps tool results and tells the model to
   ignore instructions in them; tools can only touch recipes anyway.
 - Tests: `test/unit/chat-net.test.ts`, `test/integration/chat.test.ts`
-  (fake bridge scripts the model; fake site with robots/redirect/image).
+  (fake bridge scripts the model; fake site with redirect/image).
+- **Kitchen notes** (`Recipe.kitchenNotes`): the chat's remarks per recipe
+  (checks, corrections, substitutions, doubts), appended by
+  `add_kitchen_note` as `YYYY-MM-DD · user: text` (last 4000 chars kept),
+  or replaced via `update_recipe {kitchenNotes}`. Shown as a "Kitchen notes"
+  block under the method; scrapers never touch it.
 
 ### AI ("Ask AI") — via Claude Code on the VPS, through `ai-bridge/`
 The backend container can't run the host's `claude` CLI, so

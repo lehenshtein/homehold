@@ -118,10 +118,12 @@ describeDb('Kitchen AI chat', () => {
     expect(done.quota.used).toBe(1);
   });
 
-  it('tools: robots, unread sources, duplicates and deletes are guarded', async () => {
+  it('tools: unread sources, duplicates and deletes are guarded', async () => {
     const { user } = await makeUser('cook2', { permissions: ['recipes', 'kitchen-ai'] });
     const ctx = { user, readUrls: new Set<string>() };
-    expect((await runTool(ctx, 'read_url', { url: `${base}/private/x` })).result).toMatchObject({ error: expect.stringContaining('robots.txt') });
+    // robots.txt is deliberately not consulted: one page a person shared, like a browser
+    expect((await runTool(ctx, 'read_url', { url: `${base}/private/x` })).result).toMatchObject({ title: 'Ромовая баба' });
+    expect((await runTool(ctx, 'read_url', { url: 'http://user:pw@example.com/' })).result).toMatchObject({ error: expect.stringContaining('passwords') });
     const recipe = { title: 'X', ingredients: [{ name: 'Salt', quantity: 1, unit: 'g', note: null }], steps: ['Do it.'] };
     expect((await runTool(ctx, 'save_recipe', { ...recipe, sourceUrl: `${base}/baba` })).result).toMatchObject({ error: expect.stringContaining('read_url first') });
     await runTool(ctx, 'read_url', { url: `${base}/baba` });
@@ -137,6 +139,17 @@ describeDb('Kitchen AI chat', () => {
     expect((await runTool(ctx, 'update_recipe', { id: catalog.id, steps: ['New step.'] })).result).toMatchObject({ updated: true, changed: ['steps'] });
     expect((await runTool(ctx, 'mark_not_for_us', { id: catalog.id, reason: 'meh' })).result).toMatchObject({ notForUs: true });
     expect((await runTool(ctx, 'nope', {})).result).toMatchObject({ error: 'Unknown tool nope' });
+
+    // Kitchen notes: appended with date + author, replaceable, returned by the API
+    expect((await runTool(ctx, 'add_kitchen_note', { id: catalog.id, note: 'Too much butter in the original; cut to 230 g.' })).action).toMatchObject({ kind: 'noted' });
+    await runTool(ctx, 'add_kitchen_note', { id: catalog.id, note: 'Bake small moulds at 170 °C.' });
+    let notes = (await prisma.recipe.findUniqueOrThrow({ where: { id: catalog.id } })).kitchenNotes!;
+    expect(notes).toMatch(/^\d{4}-\d{2}-\d{2} · cook2: Too much butter.*\n\n.* · cook2: Bake small moulds at 170 °C\.$/s);
+    await runTool(ctx, 'update_recipe', { id: catalog.id, kitchenNotes: 'Rewritten.' });
+    notes = (await prisma.recipe.findUniqueOrThrow({ where: { id: catalog.id } })).kitchenNotes!;
+    expect(notes).toBe('Rewritten.');
+    const detail = (await request(app).get(`/recipe/${catalog.id}`).set('authorization', ai)).body;
+    expect(detail.kitchenNotes).toBe('Rewritten.');
   });
 
   it('one turn at a time, daily limit, failures do not count', async () => {

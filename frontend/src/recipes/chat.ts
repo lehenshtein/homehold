@@ -9,7 +9,7 @@ import { escapeHtml } from '../dom-utils';
 // while the assistant message is pending.
 
 interface ChatAction {
-  kind: 'read' | 'saved' | 'updated' | 'deleted' | 'favorite' | 'unfavorite' | 'dislike' | 'undislike';
+  kind: 'read' | 'saved' | 'updated' | 'noted' | 'deleted' | 'favorite' | 'unfavorite' | 'dislike' | 'undislike';
   recipeId?: string;
   title?: string;
   url?: string;
@@ -64,6 +64,7 @@ const ACTION_LABEL: Record<ChatAction['kind'], string> = {
   read: 'Read',
   saved: 'Added',
   updated: 'Updated',
+  noted: 'Kitchen note on',
   deleted: 'Deleted',
   favorite: 'Saved to favourites',
   unfavorite: 'Removed from favourites',

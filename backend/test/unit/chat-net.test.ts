@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assertPublicUrl, isPrivateAddress, robotsAllows, robotsRules, UrlRefused } from '../../src/apps/recipe/chat/net';
+import { assertPublicUrl, isPrivateAddress, UrlRefused } from '../../src/apps/recipe/chat/net';
 
 describe('public-address guard', () => {
   it('knows private and special ranges', () => {
@@ -13,37 +13,6 @@ describe('public-address guard', () => {
     for (const u of ['file:///etc/passwd', 'ftp://example.com/x', 'http://user:pw@example.com/', 'http://example.com:8080/', 'http://localhost/', 'http://127.0.0.1/', 'http://[::1]/', 'http://169.254.169.254/latest/meta-data/', 'not a url']) {
       await expect(assertPublicUrl(u), u).rejects.toBeInstanceOf(UrlRefused);
     }
-  });
-});
-
-describe('robots.txt', () => {
-  const txt = `
-User-agent: *
-Disallow: /recipe/text/
-Allow: /recipe/text/open
-
-User-agent: ClaudeBot
-Disallow: /secret
-`;
-  it('uses the group naming a Claude agent over *', () => {
-    const rules = robotsRules(txt);
-    expect(robotsAllows(rules, '/secret/page')).toBe(false);
-    expect(robotsAllows(rules, '/recipe/text/1')).toBe(true); // * group not used
-  });
-
-  it('falls back to *, longest match wins, Allow breaks ties', () => {
-    const rules = robotsRules('User-agent: *\nDisallow: /recipe/text/\nAllow: /recipe/text/open\nDisallow: /*.pdf$');
-    expect(robotsAllows(rules, '/recipe/915/rom-baba')).toBe(true);
-    expect(robotsAllows(rules, '/recipe/text/1')).toBe(false);
-    expect(robotsAllows(rules, '/recipe/text/open')).toBe(true);
-    expect(robotsAllows(rules, '/files/a.pdf')).toBe(false);
-    expect(robotsAllows(rules, '/files/a.pdf?x=1')).toBe(true);
-  });
-
-  it('a blanket block stops everything; empty Disallow allows all', () => {
-    expect(robotsAllows(robotsRules('User-agent: *\nDisallow: /'), '/anything')).toBe(false);
-    expect(robotsAllows(robotsRules('User-agent: *\nDisallow:'), '/anything')).toBe(true);
-    expect(robotsAllows(robotsRules('User-agent: anthropic-ai\nDisallow: /\n\nUser-agent: *\nAllow: /'), '/x')).toBe(false);
   });
 });
 

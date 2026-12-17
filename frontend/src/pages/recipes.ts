@@ -433,6 +433,7 @@ function renderDetail(): string {
         <section class="k-method">
           <h2>Method</h2>
           <ol>${r.steps.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ol>
+          ${r.kitchenNotes ? `<aside class="k-notes"><h3>Kitchen notes</h3>${r.kitchenNotes.split(/\n{2,}/).map((p) => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('')}</aside>` : ''}
           ${r.sourceUrl ? `<p class="k-source"><a href="${escapeHtml(r.sourceUrl)}" target="_blank" rel="noopener noreferrer">Original recipe at ${escapeHtml(new URL(r.sourceUrl).hostname.replace(/^www\./, ''))} ↗</a></p>` : r.source === 'ai' ? '<p class="k-source">Written by the AI kitchen.</p>' : ''}
         </section>
       </div>

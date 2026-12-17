@@ -130,6 +130,10 @@ model Recipe {
   // Extra photos (own recipes): served paths like /api/uploads/<uuid>.jpg.
   // `image` is the cover; `photos` holds all of them, cover first.
   photos      String[]         @default([])
+  // Remarks from the Kitchen AI chat (checks, corrections, substitutions,
+  // tips), shown as their own block on the recipe page. Never touched by
+  // scrapers; written via the chat tools add_kitchen_note / update_recipe.
+  kitchenNotes String?
   cuisine     String?
   // Normalized lowercase categories: soup, dessert, meat, fish, side, ...
   categories  String[]         @default([])
