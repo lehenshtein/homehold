@@ -425,8 +425,10 @@ is Slavic. Only unseen URLs are fetched (imported ones via `sourceId`,
 skipped ones remembered in `AppState sites:skipped:<id>`), 1.5 s between
 requests per host. Weekly job Sunday 04:00 (`SITES_CRON`); by hand:
 `recipes.js sites [--only ID] [--limit N] [--dry-run]`. Before adding a site:
-robots.txt must allow it and must not block Claude/Anthropic agents, and its
-JSON-LD must carry ingredients + steps (see the exclusion note in the file).
+its JSON-LD must carry ingredients + steps. robots.txt is not a gate (owner's
+call, 2026-12-18), except that sites explicitly blocking Claude/Anthropic
+agents aren't bulk-crawled (single pages can go through the chat). See the
+exclusion note in the file.
 
 ### Our taste + our own recipes (added 2026-12-17)
 - **`TasteProfile`** (single row `id='household'`, shared by everyone with
@@ -519,7 +521,8 @@ don't count. `CHAT_MODEL` (default sonnet).
   redirect hop must resolve to public IPs (no localhost/LAN/Docker/metadata),
   size caps. robots.txt is deliberately NOT consulted for the chat (owner's
   call, 2026-12-18: one page a household member shared, like a browser);
-  the bulk weekly crawler (`sources/sites.ts`) still honours it.
+  the weekly crawler (`sources/sites.ts`) doesn't gate on it either, but
+  skips sites that explicitly block Claude/Anthropic agents.
   Known gap: DNS-rebinding window between check and fetch. Tests set
   `CHAT_ALLOW_PRIVATE_URLS=1` to use a local fake site.
 - Page text is untrusted: prompt wraps tool results and tells the model to

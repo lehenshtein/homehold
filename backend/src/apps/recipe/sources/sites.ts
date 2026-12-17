@@ -7,13 +7,15 @@ import { parseRecipeHtml } from './jsonld';
 // Curated recipe sites crawled through their sitemaps, reading only the
 // schema.org Recipe data (same parser as single-URL import).
 //
-// Picking sites: robots.txt must allow us, and we skip sites that disallow
-// Claude/Anthropic agents even though this crawler isn't one: the AI later
-// enriches what we import, so we honour their intent. Checked 2026-12-17 —
-// excluded for that reason or for bot walls: natashaskitchen, valentinascorner
-// (403), momsdish (Cloudflare challenge), olgainthekitchen, lavenderandmacarons,
-// cooktoria, babaganosh (block Claude agents); polishyourkitchen (its
-// JSON-LD has no ingredients or steps).
+// Picking sites (owner's call 2026-12-18: robots.txt is not a gate here):
+// any English recipe site whose pages carry schema.org Recipe data with
+// ingredients + steps. Two exceptions remain: sites that explicitly block
+// Claude/Anthropic agents aren't bulk-crawled (the AI enriches everything we
+// import; single pages can still be added through the Kitchen chat), and
+// sites behind bot walls simply don't work. Checked 2026-12-17: bot walls —
+// natashaskitchen, valentinascorner (403), momsdish (Cloudflare challenge);
+// block Claude agents — olgainthekitchen, lavenderandmacarons, cooktoria,
+// babaganosh; no usable JSON-LD — polishyourkitchen.
 //
 // Re-runs only fetch URLs we don't have yet, so the weekly job is cheap.
 
