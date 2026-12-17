@@ -7,7 +7,9 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': {
-        target: 'http://localhost:6101',
+        // Override to run a second dev stack beside the one on the VPS
+        // (port 6101 there is the live backend): VITE_API_TARGET=http://localhost:6111
+        target: process.env.VITE_API_TARGET || 'http://localhost:6101',
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api/, ''),
       },

@@ -32,6 +32,10 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:6101:6101"
+    # Unix socket of the host-side AI bridge (ai-bridge/, systemd) — the
+    # only way the container reaches the VPS's `claude` CLI. No TCP port.
+    volumes:
+      - /run/homehold-ai:/run/homehold-ai
 
   homehold-frontend:
     build: ./frontend

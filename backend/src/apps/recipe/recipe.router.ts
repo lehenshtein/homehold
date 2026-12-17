@@ -1,0 +1,23 @@
+import express from 'express';
+import controller from './recipe.controller';
+import { requireAdmin, requirePermission } from '../../middleware/Authentication';
+
+const router = express.Router();
+
+// Registered account + the 'recipes' permission (admins always have it,
+// guest never does). See middleware/Authentication.ts.
+router.use(requirePermission('recipes'));
+
+// Literal paths MUST stay above '/:id' (same trap as note.router.ts).
+router.get('/', controller.list);
+router.get('/facets', controller.facets);
+router.get('/daily', controller.daily);
+router.get('/ai/quota', controller.aiQuota);
+router.get('/ai/history', controller.aiHistory);
+router.post('/ai', controller.aiSuggest);
+router.post('/import', requireAdmin, controller.importUrl);
+router.get('/:id', controller.read);
+router.post('/:id/favorite', controller.addFavorite);
+router.delete('/:id/favorite', controller.removeFavorite);
+
+export = router;

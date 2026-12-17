@@ -7,5 +7,7 @@ const router = express.Router();
 router.get('/me', requireAuthentication, controller.me);
 router.get('/', requireAuthentication, controller.list);
 router.post('/', requireAuthentication, requireAdmin, controller.create);
+router.get('/admin', requireAuthentication, requireAdmin, controller.listWithPermissions);
+router.put('/:id/permissions', requireAuthentication, requireAdmin, controller.updatePermissions);
 
 export = router;

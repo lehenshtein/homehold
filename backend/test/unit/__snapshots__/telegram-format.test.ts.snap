@@ -1,0 +1,23 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`Telegram morning post > text post is stable 1`] = `
+"<b>Thursday, 17 December</b>
+<i>Nine ideas for the table today.</i>
+
+<b>Quick &amp; easy</b>
+1. <a href="https://homehold.website/recipes?r=a1">Shakshuka</a> — 25 min · 312 kcal · Tunisian
+2. <a href="https://homehold.website/recipes?r=a2">Mac &amp; Cheese &lt;Deluxe&gt;</a> — 20 min · American
+3. <a href="https://homehold.website/recipes?r=a3">Greek Salad</a> — 180 kcal
+
+<b>Worth the time</b>
+4. <a href="https://homehold.website/recipes?r=b1">Beef Stroganoff</a> — 50 min · 610 kcal · Russian
+5. <a href="https://homehold.website/recipes?r=b2">Fish Pie</a> — 1 h 15 min · 540 kcal · British
+6. <a href="https://homehold.website/recipes?r=b3">Ratatouille</a> — 1 h · 220 kcal · French
+
+<b>Adventurous</b>
+7. <a href="https://homehold.website/recipes?r=c1">Doro Wat</a> — 2 h 30 min · 480 kcal · Ethiopian
+8. <a href="https://homehold.website/recipes?r=c2">Massaman Curry</a> — 2 h · 700 kcal · Thai
+9. <a href="https://homehold.website/recipes?r=c3">Ceviche</a> — 40 min · 260 kcal · Peruvian
+
+<a href="https://homehold.website/recipes">Open today’s menu →</a>"
+`;

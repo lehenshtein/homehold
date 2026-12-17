@@ -40,3 +40,24 @@ export const requireAdmin = (req: AuthRequest, res: Response, next: NextFunction
   }
   next();
 };
+
+// Feature permissions (User.permissions). Admins implicitly have all of
+// them; the shared guest account never has any.
+export const PERMISSIONS = ['recipes'] as const;
+export type Permission = (typeof PERMISSIONS)[number];
+
+export function hasPermission(user: User | null | undefined, permission: Permission): boolean {
+  if (!user || user.isGuest) return false;
+  return user.role === 'admin' || user.permissions.includes(permission);
+}
+
+export const requirePermission =
+  (permission: Permission) => (req: AuthRequest, res: Response, next: NextFunction) => {
+    if (!req.user) {
+      return res.status(401).json({ message: 'Invalid or missing auth token' });
+    }
+    if (!hasPermission(req.user, permission)) {
+      return res.status(403).json({ message: `You don't have access to ${permission} yet — ask an admin` });
+    }
+    next();
+  };

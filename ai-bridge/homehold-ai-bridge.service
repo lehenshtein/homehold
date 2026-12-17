@@ -1,0 +1,20 @@
+[Unit]
+Description=Homehold AI bridge (claude CLI over a unix socket for homehold-backend)
+After=network-online.target
+
+[Service]
+Type=simple
+User=root
+Environment=HOME=/root
+Environment=PATH=/root/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=AI_BRIDGE_SOCKET=/run/homehold-ai/bridge.sock
+Environment=AI_BRIDGE_WORKDIR=/var/lib/homehold-ai
+Environment=AI_BRIDGE_CONCURRENCY=2
+ExecStart=/usr/bin/env node /opt/homehold-ai-bridge/bridge.mjs
+Restart=always
+RestartSec=5
+# The socket's directory must survive restarts of this service (Docker
+# bind-mounts it), so it's not RuntimeDirectory= (which is wiped on stop).
+
+[Install]
+WantedBy=multi-user.target

@@ -35,6 +35,7 @@ New projects on this VPS use a dedicated `6xxx` block, kept separate from
 
 ```
 frontend/          # vanilla TS + Vite, no client router — see "Routing" below
+  src/pages/recipes.ts + src/recipes/  # Kitchen — see "Recipes feature"
   index.html
   src/main.ts        # thin router: pathname -> initLanding() or initNotes()
   src/pages/
@@ -66,6 +67,8 @@ backend/            # Express + TypeScript + Prisma
   Dockerfile          # node:20-alpine multi-stage, installs openssl (Prisma needs it on Alpine)
   .env.example
 docker-compose.yml    # homehold-db (postgres, w/ healthcheck) + homehold-backend + homehold-frontend
+docker-compose.test.yml  # throwaway test Postgres on :5434 (tmpfs)
+ai-bridge/             # host-side claude CLI bridge (systemd) — see "Recipes feature"
 .env.example           # POSTGRES_USER/PASSWORD/DB for docker-compose.yml
 package.json            # root-only: orchestrates hot-reload dev via `concurrently` (see "Local Development")
 .github/workflows/main.yml
@@ -358,6 +361,130 @@ above), guest-owned content is capped **globally**, not per-visitor:
   handler — safe by the same rule, since that's synchronous at event-fire
   time regardless of any later re-render.
 
+## Recipes feature ("Kitchen") — implemented (2026-12-17)
+
+`homehold.website/recipes`: an English, picture-first recipe site. Catalog
+scraped from open sources, a fixed **daily menu of nine** (3 easy · 3 medium
+· 3 adventurous) also pushed every morning by the Telegram bot
+**@HomeholdAgent**, favourites, servings scaling, rich filters, nutrition,
+and an **"Ask AI"** picker limited to **3 requests per user per day**,
+enforced in the database. Like Notes, it's a homehold feature, so its
+tables live in homehold's schema (`Recipe`, `RecipeFavorite`, `DailyPick`,
+`TelegramSubscriber`, `AiRequest`, `AppState`).
+
+### Access
+Registered account **plus** the `recipes` permission (`User.permissions`,
+a `String[]`). Admins implicitly have every permission; the shared guest
+account never gets any (`hasPermission()` in `middleware/Authentication.ts`,
+`requirePermission('recipes')` on the whole `/recipe` router). Admins grant
+it on the landing page → **Access** (`GET /user/admin`,
+`PUT /user/:id/permissions`). `GET /user/me` returns effective
+`permissions`.
+
+### Pipeline (`backend/src/apps/recipe/`)
+- `sources/mealdb.ts` — TheMealDB open API (test key `1`, personal use),
+  enumerated `search.php?f=a..z` (~790 meals). `sources/jsonld.ts` —
+  generic **schema.org/Recipe JSON-LD** importer for any recipe page
+  (admin `POST /recipe/import {url}` or CLI `import <url>`). Reading only
+  the structured data is what gives "ingredients + method, no ads, no
+  story". Handles `@graph`, `HowToSection`, ISO durations, unquoted
+  `type=application/ld+json`, budget-blog price tags `($0.18*)`.
+- `lib/ingredients.ts` → `{name, quantity, quantityMax, unit, note}`
+  (fractions, unicode ½, ranges `2-3`, `2 x 400g cans`). No leading number
+  ⇒ `quantity: null` (shown verbatim, never scaled).
+- `lib/classify.ts` / `lib/normalize.ts` — deterministic first pass on every
+  import: categories (fixed vocabulary in `lib/types.ts` `CATEGORIES`),
+  vegetarian/vegan inference, time from "simmer 25-30 minutes" mentions,
+  difficulty score, `exotic` = cuisine outside `FAMILIAR_CUISINES`.
+- `ai/enrich.ts` — nightly AI pass (Haiku, batches of 8) overwrites the
+  estimates with realistic times, difficulty and per-serving nutrition;
+  sets `enrichedAt` so it runs once per recipe, and a later re-scrape
+  (`importer.ts upsertRecipe`) never downgrades enriched fields.
+- `lib/daily.ts` — pure, **date-seeded** picker (same day ⇒ same nine),
+  avoids the last 21 days, varies main category/cuisine, prefers photos.
+  `daily.service.ts` stores the result in `DailyPick` on first request, so
+  site, Telegram and `/today` always agree. AI-generated recipes are never
+  in the daily menu or the shared catalog list (only in favourites and the
+  asker's AI history).
+
+### Jobs (`scheduler.ts`, croner, `RECIPES_TZ` default Europe/Kyiv)
+Only when `RECIPES_JOBS=true` (prod): 07:30 daily nine + broadcast, 03:15
+enrich up to `ENRICH_DAILY_LIMIT` (160), Monday 03:00 TheMealDB refresh.
+Telegram long polling only when `TELEGRAM_POLLING=true` — **one process per
+bot token**, so never enable it in dev while prod runs.
+
+### Telegram (`telegram.ts`, `lib/telegram-format.ts`)
+`/start` subscribes and sends today's menu, `/stop`, `/today`. Morning post
+= a 9-photo album (3×3 grid) + an HTML text message with numbered links to
+`/recipes?r=<id>`. A 403 (bot blocked) deactivates the subscriber. Text is
+built by pure functions and **pinned by snapshot tests**, so a format change
+has to be accepted on purpose (`npx vitest run -u`).
+
+### AI ("Ask AI") — via Claude Code on the VPS, through `ai-bridge/`
+The backend container can't run the host's `claude` CLI, so
+`ai-bridge/bridge.mjs` (zero-dependency Node, systemd unit
+`homehold-ai-bridge`) runs **on the host** and listens on the unix socket
+`/run/homehold-ai/bridge.sock`, bind-mounted into `homehold-backend`
+(`docker-compose.yml`). No TCP port. Each request is one isolated
+`claude -p --output-format json --json-schema … --tools "" --system-prompt …`
+run in an empty dir (no file access, no MCP, no session saved), max 2
+concurrent. (`--bare` can't be used: it disables the OAuth login.) Install
+or update: `sh ai-bridge/install.sh`; logs: `journalctl -u homehold-ai-bridge`.
+- `POST /recipe/ai {prompt}` → Claude (Sonnet) gets the catalog as
+  `id | title | cuisine | categories | difficulty | min | kcal` lines,
+  returns catalog picks (unknown ids dropped) and, only if the catalog
+  lacks matches, up to 3 new recipes (saved as `source: 'ai'`, no photo →
+  typographic "plate" on the site).
+- **Limit (quota.ts)**: each request must claim a free
+  `(userId, day, slot)` row, slot ∈ 1..`AI_DAILY_LIMIT`, under a unique
+  index, so a 4th request can't succeed even when requests race (tested
+  with 6 concurrent). A failed AI call releases its slot.
+
+### API (`/recipe`, all behind `requirePermission('recipes')`)
+`GET /` (filters: `search` (title/cuisine/ingredients), `category` csv =
+ALL, `difficulty` csv, `cuisine`, `maxMinutes`, `maxCalories`,
+`minProtein`, `exotic=1`, `favorites=1`, `sort=title|quick|light|new`,
+`page`), `GET /facets`, `GET /daily`, `GET /ai/quota`, `GET /ai/history`,
+`POST /ai`, `POST /import` (admin), `GET /:id`, `POST|DELETE /:id/favorite`.
+Literal routes stay above `/:id` (same trap as notes).
+
+### Frontend (`pages/recipes.ts`, `recipes/`)
+Lazy-loaded chunk (its fonts + CSS only load on `/recipes`); self-hosted
+Cormorant Garamond + Inter (`@fontsource`), styles scoped under
+`body.kitchen`, light/dark. Views via `?view=browse|favorites|ai`,
+recipe via `?r=<id>` (pushState inside the page). Same focus rule as notes:
+search and the AI textarea are never re-rendered while typing — only
+`#k-results` / `#k-ai-result` / `#k-ing-list` are repainted (`setHtml`).
+Servings scaling + fraction formatting in `recipes/scale.ts`.
+
+### Operator CLI
+`docker exec homehold-backend node build/scripts/recipes.js <cmd>` (dev:
+`npm run recipes -- <cmd>` in backend): `scrape [--limit N] [--dry-run]`,
+`import <url>`, `enrich [--limit N]`, `daily [--day D]` (prints the post),
+`send <chatId>`, `broadcast`, `stats`.
+
+### Test harness
+- `npm run test:db:up` (root) — throwaway Postgres `homehold-db-test` on
+  `127.0.0.1:5434`, tmpfs (`docker-compose.test.yml`). Global setup
+  `db push --force-reset`es it and **refuses any DB whose name lacks
+  "test"**. Never point tests at `homehold-db`.
+- `npm test` (backend) — unit (`test/unit`: parsers on recorded TheMealDB
+  fixtures + a noisy JSON-LD page, classifier, daily picker, Telegram post
+  snapshots) + integration (`test/integration`: permissions, filters,
+  favourites, daily stability, AI quota incl. race + refund, Telegram bot
+  against a **fake Bot API**; AI against a **fake bridge** on a temp
+  socket). Integration suites skip if the test DB is down.
+- `npm run test:live` (backend) — real TheMealDB + 3 real recipe sites.
+  Run before touching scrapers; failures mean a site changed.
+- `npm test` (frontend) — scaling/formatting.
+- `npm run shots -- <dir> [ai]` (frontend, Playwright) — logs in, walks
+  every view, asserts search keeps focus / servings scale / favourites
+  save, writes desktop + mobile screenshots, prints console errors.
+- Second dev stack beside the live one: `backend/.env` with
+  `PORT=6111` + a `homehold_dev` DB in the test container, and
+  `VITE_API_TARGET=http://localhost:6111 npx vite --port 5174`
+  (vite's default proxy target 6101 **is the live backend on the VPS**).
+
 ### Prisma: `db push`, not migrations (deliberate, for now)
 
 The Docker entrypoint (`backend/Dockerfile` CMD) runs `npx prisma db push`
@@ -497,6 +624,7 @@ this is committed/pushed and the runner deploys it.
       admin creates new accounts, guest login (see "Auth — implemented")
 - [x] Notes feature (not originally in this roadmap, built 2026-08-19): see
       "Notes feature — implemented" above
+- [x] Recipes / Kitchen (2026-12-17): see "Recipes feature" above
 - [ ] Phase 2: landing page wired to backend (project registry table
       instead of the hardcoded array in `pages/landing.ts`),
       account/profile page

@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import prisma from '../library/prisma';
 import { generateSalt, hashPassword } from '../library/password';
 

@@ -1,6 +1,9 @@
 import eneriLogo from '../assets/images/logo/eneri-logo.png';
 import foundryLogo from '../assets/images/logo/foundry-logo.svg';
-import { login, guestLogin, logout, changePassword, createUser, fetchMe, isLoggedIn, type CurrentUser } from '../auth';
+import {
+  login, guestLogin, logout, changePassword, createUser, fetchMe, isLoggedIn, listUsersWithPermissions, setUserPermissions,
+  type AdminUser, type CurrentUser,
+} from '../auth';
 import { escapeHtml, formValue, onFormSubmit } from '../dom-utils';
 
 interface PetProject {
@@ -28,7 +31,7 @@ const projects: PetProject[] = [
   },
 ];
 
-type Panel = null | 'login' | 'change-password' | 'create-user';
+type Panel = null | 'login' | 'change-password' | 'create-user' | 'access';
 
 interface AppState {
   user: CurrentUser | null;
@@ -37,6 +40,7 @@ interface AppState {
   error: string | null;
   info: string | null;
   busy: boolean;
+  adminUsers: AdminUser[] | null;
 }
 
 const state: AppState = {
@@ -46,6 +50,7 @@ const state: AppState = {
   error: null,
   info: null,
   busy: false,
+  adminUsers: null,
 };
 
 function renderProjectCard(project: PetProject): string {
@@ -67,6 +72,40 @@ function renderNotesCard(): string {
       <div class="description">Shared pinboard — notes &amp; to-do lists</div>
     </a>
   `;
+}
+
+function renderRecipesCard(): string {
+  return `
+    <a class="project-card" href="/recipes">
+      <span class="icon icon-emoji" aria-hidden="true">🍳</span>
+      <div class="name">Kitchen</div>
+      <div class="description">Recipes, a daily menu of nine &amp; AI picks</div>
+    </a>
+  `;
+}
+
+// Admin: grant/revoke feature permissions per account (currently just
+// 'recipes'). Each checkbox saves immediately.
+function renderAccessPanel(): string {
+  if (!state.adminUsers) return '<p class="auth-status">Loading accounts…</p>';
+  const rows = state.adminUsers
+    .map((u) => {
+      const isAdmin = u.role === 'admin';
+      const on = isAdmin || u.permissions.includes('recipes');
+      return `
+        <label class="access-row">
+          <span>${escapeHtml(u.username)}${isAdmin ? ' <small>(admin — always)</small>' : ''}</span>
+          <input type="checkbox" data-access-user="${u.id}" data-permission="recipes" ${on ? 'checked' : ''} ${isAdmin ? 'disabled' : ''} />
+          <span class="access-label">Kitchen</span>
+        </label>`;
+    })
+    .join('');
+  return `
+    <div class="auth-form access-panel">
+      <strong>Who can use the Kitchen</strong>
+      ${rows || '<p class="auth-status">No accounts yet.</p>'}
+      <button type="button" class="btn btn-text btn-neutral" id="cancel-panel">Close</button>
+    </div>`;
 }
 
 function renderPlaceholderCard(): string {
@@ -107,9 +146,11 @@ function renderAuthArea(): string {
     `
     <div class="auth-actions">
       <a href="/notes" class="notes-nav-link">📌 Notes</a>
+      ${state.user.permissions?.includes('recipes') ? '<a href="/recipes" class="notes-nav-link">🍳 Kitchen</a>' : ''}
       <span class="auth-status">Signed in as <strong>${escapeHtml(state.user.username)}</strong>${state.user.isGuest ? ' (guest)' : ''} (${escapeHtml(state.user.role)})</span>
       <button type="button" class="btn btn-stroke btn-neutral" id="toggle-change-password">Change password</button>
       ${state.user.role === 'admin' ? '<button type="button" class="btn btn-stroke btn-neutral" id="toggle-create-user">Create account</button>' : ''}
+      ${state.user.role === 'admin' ? '<button type="button" class="btn btn-stroke btn-neutral" id="toggle-access">Access</button>' : ''}
       <button type="button" class="btn btn-text btn-danger" id="logout-button">Log out</button>
     </div>
     `,
@@ -137,6 +178,10 @@ function renderAuthArea(): string {
     `);
   }
 
+  if (state.panel === 'access' && state.user.role === 'admin') {
+    parts.push(renderAccessPanel());
+  }
+
   return parts.join('');
 }
 
@@ -158,6 +203,7 @@ function renderUnsafe(): void {
       <div class="project-grid">
         ${projects.map(renderProjectCard).join('')}
         ${renderNotesCard()}
+        ${renderRecipesCard()}
         ${renderPlaceholderCard()}
       </div>
 
@@ -239,6 +285,38 @@ function attachHandlers(): void {
     state.info = null;
     render();
   });
+
+  document.getElementById('toggle-access')?.addEventListener('click', () => {
+    state.panel = state.panel === 'access' ? null : 'access';
+    state.error = null;
+    state.info = null;
+    render();
+    if (state.panel === 'access') {
+      void listUsersWithPermissions()
+        .then((users) => {
+          state.adminUsers = users;
+          render();
+        })
+        .catch((err) => {
+          state.error = err instanceof Error ? err.message : 'Could not load accounts';
+          render();
+        });
+    }
+  });
+
+  document.querySelectorAll<HTMLInputElement>('[data-access-user]').forEach((box) =>
+    box.addEventListener('change', () => {
+      const user = state.adminUsers?.find((u) => u.id === box.dataset.accessUser);
+      if (!user) return;
+      const permission = box.dataset.permission!;
+      const next = box.checked ? [...new Set([...user.permissions, permission])] : user.permissions.filter((p) => p !== permission);
+      void withBusy(async () => {
+        const updated = await setUserPermissions(user.id, next);
+        state.adminUsers = state.adminUsers!.map((u) => (u.id === updated.id ? updated : u));
+        state.info = `${updated.username}: Kitchen access ${box.checked ? 'granted' : 'removed'}.`;
+      });
+    }),
+  );
 
   document.getElementById('guest-login-button')?.addEventListener('click', () => {
     void withBusy(async () => {

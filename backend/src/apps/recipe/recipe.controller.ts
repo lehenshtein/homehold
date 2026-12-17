@@ -1,0 +1,253 @@
+import { Response } from 'express';
+import { Prisma, Recipe } from '@prisma/client';
+import prisma from '../../library/prisma';
+import { AuthRequest } from '../../middleware/Authentication';
+import { BridgeError } from './ai/bridge';
+import { MAX_PROMPT_LENGTH, suggestRecipes } from './ai/suggest';
+import { ensureDailyPicks, loadDaily } from './daily.service';
+import { upsertRecipe } from './importer';
+import { dayString } from './lib/day';
+import { CATEGORIES } from './lib/types';
+import { claimSlot, getQuota, releaseSlot } from './quota';
+import { fetchRecipeFromUrl } from './sources/jsonld';
+
+// All routes run behind requirePermission('recipes'), so req.user is set.
+
+const SUMMARY_SELECT = {
+  id: true, title: true, image: true, cuisine: true, categories: true, difficulty: true,
+  totalMinutes: true, calories: true, source: true, exotic: true,
+} satisfies Prisma.RecipeSelect;
+
+type Summary = Prisma.RecipeGetPayload<{ select: typeof SUMMARY_SELECT }>;
+
+async function favoriteIds(userId: string, recipeIds: string[]): Promise<Set<string>> {
+  const rows = await prisma.recipeFavorite.findMany({ where: { userId, recipeId: { in: recipeIds } }, select: { recipeId: true } });
+  return new Set(rows.map((r) => r.recipeId));
+}
+
+async function withFavorites(userId: string, recipes: Summary[]) {
+  const favs = await favoriteIds(userId, recipes.map((r) => r.id));
+  return recipes.map((r) => ({ ...r, favorite: favs.has(r.id) }));
+}
+
+function csv(v: unknown): string[] {
+  return typeof v === 'string' && v ? v.split(',').map((s) => s.trim()).filter(Boolean) : [];
+}
+
+function int(v: unknown): number | null {
+  const n = Number(v);
+  return v !== undefined && v !== '' && Number.isFinite(n) && n > 0 ? Math.round(n) : null;
+}
+
+/**
+ * GET /recipe — filters (all optional, combined with AND):
+ *   search, category (csv; recipe must have ALL), difficulty (csv; ANY),
+ *   cuisine (csv; ANY), maxMinutes, maxCalories, minProtein, exotic=1,
+ *   favorites=1, includeAi=1, sort=title|quick|light|new, page, pageSize
+ */
+const list = async (req: AuthRequest, res: Response) => {
+  const user = req.user!;
+  const q = req.query;
+  const and: Prisma.RecipeWhereInput[] = [];
+
+  if (q.includeAi !== '1' && q.favorites !== '1') and.push({ source: { not: 'ai' } });
+  const search = typeof q.search === 'string' ? q.search.trim().slice(0, 80) : '';
+  if (search) {
+    // Title, cuisine or any ingredient. Ingredients are JSON, which Prisma
+    // can't substring-search, so match on its text form in SQL; a few
+    // thousand rows make this instant without an index.
+    const like = `%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const rows = await prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM "Recipe"
+      WHERE title ILIKE ${like} OR cuisine ILIKE ${like} OR ingredients::text ILIKE ${like}`;
+    and.push({ id: { in: rows.map((r) => r.id) } });
+  }
+  const categories = csv(q.category).filter((c) => (CATEGORIES as readonly string[]).includes(c));
+  if (categories.length) and.push({ categories: { hasEvery: categories } });
+  const difficulties = csv(q.difficulty).filter((d) => ['easy', 'medium', 'hard'].includes(d)) as Recipe['difficulty'][];
+  if (difficulties.length) and.push({ difficulty: { in: difficulties } });
+  const cuisines = csv(q.cuisine);
+  if (cuisines.length) and.push({ cuisine: { in: cuisines } });
+  const maxMinutes = int(q.maxMinutes);
+  if (maxMinutes) and.push({ totalMinutes: { lte: maxMinutes } });
+  const maxCalories = int(q.maxCalories);
+  if (maxCalories) and.push({ calories: { lte: maxCalories } });
+  const minProtein = int(q.minProtein);
+  if (minProtein) and.push({ protein: { gte: minProtein } });
+  if (q.exotic === '1') and.push({ exotic: true });
+  if (q.favorites === '1') and.push({ favorites: { some: { userId: user.id } } });
+
+  const orderBy: Prisma.RecipeOrderByWithRelationInput[] =
+    q.sort === 'quick' ? [{ totalMinutes: { sort: 'asc', nulls: 'last' } }, { title: 'asc' }]
+    : q.sort === 'light' ? [{ calories: { sort: 'asc', nulls: 'last' } }, { title: 'asc' }]
+    : q.sort === 'new' ? [{ createdAt: 'desc' }]
+    : [{ title: 'asc' }];
+
+  const pageSize = Math.min(60, int(q.pageSize) ?? 24);
+  const page = int(q.page) ?? 1;
+  const where: Prisma.RecipeWhereInput = { AND: and };
+
+  const [total, recipes] = await Promise.all([
+    prisma.recipe.count({ where }),
+    prisma.recipe.findMany({ where, select: SUMMARY_SELECT, orderBy, skip: (page - 1) * pageSize, take: pageSize }),
+  ]);
+  return res.status(200).json({ total, page, pageSize, items: await withFavorites(user.id, recipes) });
+};
+
+/** GET /recipe/facets — filter chips with counts. */
+const facets = async (_req: AuthRequest, res: Response) => {
+  const recipes = await prisma.recipe.findMany({ where: { source: { not: 'ai' } }, select: { categories: true, cuisine: true } });
+  const cat = new Map<string, number>();
+  const cui = new Map<string, number>();
+  for (const r of recipes) {
+    for (const c of r.categories) cat.set(c, (cat.get(c) ?? 0) + 1);
+    if (r.cuisine) cui.set(r.cuisine, (cui.get(r.cuisine) ?? 0) + 1);
+  }
+  return res.status(200).json({
+    total: recipes.length,
+    categories: CATEGORIES.map((c) => ({ value: c, count: cat.get(c) ?? 0 })).filter((c) => c.count > 0),
+    cuisines: [...cui.entries()].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count),
+  });
+};
+
+/** GET /recipe/daily?day=YYYY-MM-DD — the nine, grouped by tier. */
+const daily = async (req: AuthRequest, res: Response) => {
+  const today = dayString();
+  const day = typeof req.query.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.day) ? req.query.day : today;
+  // Past days are read-only; only today may be generated on demand.
+  if (day > today) return res.status(400).json({ message: 'That day has not happened yet' });
+  const picks = day === today ? await ensureDailyPicks(day) : await loadDaily(day);
+  const recipes = await prisma.recipe.findMany({ where: { id: { in: picks.map((p) => p.id) } }, select: SUMMARY_SELECT });
+  const byId = new Map((await withFavorites(req.user!.id, recipes)).map((r) => [r.id, r]));
+  return res.status(200).json({
+    day,
+    items: picks.map((p) => ({ tier: p.tier, recipe: byId.get(p.id) })).filter((p) => p.recipe),
+  });
+};
+
+/** GET /recipe/:id — full recipe. */
+const read = async (req: AuthRequest, res: Response) => {
+  const recipe = await prisma.recipe.findUnique({ where: { id: req.params.id } });
+  if (!recipe) return res.status(404).json({ message: 'Recipe not found' });
+  const favorite = !!(await prisma.recipeFavorite.findUnique({
+    where: { userId_recipeId: { userId: req.user!.id, recipeId: recipe.id } },
+  }));
+  const { createdById: _c, enrichedAt, ...rest } = recipe;
+  return res.status(200).json({ ...rest, estimated: !enrichedAt && recipe.source !== 'web', favorite });
+};
+
+const addFavorite = async (req: AuthRequest, res: Response) => {
+  const recipe = await prisma.recipe.findUnique({ where: { id: req.params.id }, select: { id: true } });
+  if (!recipe) return res.status(404).json({ message: 'Recipe not found' });
+  await prisma.recipeFavorite.upsert({
+    where: { userId_recipeId: { userId: req.user!.id, recipeId: recipe.id } },
+    create: { userId: req.user!.id, recipeId: recipe.id },
+    update: {},
+  });
+  return res.status(200).json({ favorite: true });
+};
+
+const removeFavorite = async (req: AuthRequest, res: Response) => {
+  await prisma.recipeFavorite.deleteMany({ where: { userId: req.user!.id, recipeId: req.params.id } });
+  return res.status(200).json({ favorite: false });
+};
+
+/** GET /recipe/ai/quota */
+const aiQuota = async (req: AuthRequest, res: Response) => {
+  return res.status(200).json(await getQuota(req.user!.id));
+};
+
+/** GET /recipe/ai/history — the caller's recent AI answers, newest first. */
+const aiHistory = async (req: AuthRequest, res: Response) => {
+  const requests = await prisma.aiRequest.findMany({
+    where: { userId: req.user!.id, status: 'done' },
+    orderBy: { createdAt: 'desc' },
+    take: 10,
+  });
+  const ids = [...new Set(requests.flatMap((r) => r.recipeIds))];
+  const recipes = await prisma.recipe.findMany({ where: { id: { in: ids } }, select: SUMMARY_SELECT });
+  const byId = new Map((await withFavorites(req.user!.id, recipes)).map((r) => [r.id, r]));
+  return res.status(200).json(
+    requests.map((r) => {
+      const meta = r.message ? (JSON.parse(r.message) as { message: string; reasons: Record<string, string> }) : null;
+      return {
+        id: r.id,
+        prompt: r.prompt,
+        createdAt: r.createdAt,
+        message: meta?.message ?? '',
+        items: r.recipeIds
+          .map((id) => ({ recipe: byId.get(id), reason: meta?.reasons[id] ?? '' }))
+          .filter((x) => x.recipe),
+      };
+    }),
+  );
+};
+
+/** POST /recipe/ai { prompt } — limited per user per day (quota.ts). */
+const aiSuggest = async (req: AuthRequest, res: Response) => {
+  const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
+  if (prompt.length < 3) return res.status(400).json({ message: 'Tell me a little about what you feel like eating' });
+  if (prompt.length > MAX_PROMPT_LENGTH) {
+    return res.status(400).json({ message: `Please keep it under ${MAX_PROMPT_LENGTH} characters` });
+  }
+
+  const requestId = await claimSlot(req.user!.id, prompt);
+  if (!requestId) {
+    const quota = await getQuota(req.user!.id);
+    return res.status(429).json({ message: `That's all ${quota.limit} AI picks for today. They reset at midnight.`, quota });
+  }
+
+  try {
+    const result = await suggestRecipes(req.user!.id, prompt);
+    const reasons = Object.fromEntries(result.items.map((i) => [i.recipeId, i.reason]));
+    await prisma.aiRequest.update({
+      where: { id: requestId },
+      data: {
+        status: 'done',
+        recipeIds: result.items.map((i) => i.recipeId),
+        message: JSON.stringify({ message: result.message, reasons }),
+      },
+    });
+    const recipes = await prisma.recipe.findMany({ where: { id: { in: result.items.map((i) => i.recipeId) } }, select: SUMMARY_SELECT });
+    const byId = new Map((await withFavorites(req.user!.id, recipes)).map((r) => [r.id, r]));
+    return res.status(200).json({
+      id: requestId,
+      prompt,
+      message: result.message,
+      items: result.items.map((i) => ({ recipe: byId.get(i.recipeId), reason: i.reason, generated: i.generated })).filter((x) => x.recipe),
+      quota: await getQuota(req.user!.id),
+    });
+  } catch (err) {
+    // Our failure, not the user's: give the slot back.
+    await releaseSlot(requestId);
+    const status = err instanceof BridgeError ? 503 : 500;
+    console.error('[recipe/ai] suggest failed:', err);
+    return res.status(status).json({
+      message: status === 503 ? 'The AI kitchen is unavailable right now — your pick was not used up.' : 'Something went wrong — your pick was not used up.',
+    });
+  }
+};
+
+/** POST /recipe/import { url } — admin only: import any schema.org recipe page. */
+const importUrl = async (req: AuthRequest, res: Response) => {
+  const url = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return res.status(400).json({ message: 'Not a valid URL' });
+  }
+  if (!['http:', 'https:'].includes(parsed.protocol) || /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1)/.test(parsed.hostname)) {
+    return res.status(400).json({ message: 'Only public http(s) URLs' });
+  }
+  try {
+    const recipe = await fetchRecipeFromUrl(parsed.toString());
+    if (!recipe) return res.status(422).json({ message: 'No schema.org recipe data found on that page' });
+    const { recipe: saved, created } = await upsertRecipe(recipe);
+    return res.status(created ? 201 : 200).json({ id: saved.id, title: saved.title, created });
+  } catch (err) {
+    return res.status(502).json({ message: `Could not fetch that page: ${(err as Error).message}` });
+  }
+};
+
+export default { list, facets, daily, read, addFavorite, removeFavorite, aiQuota, aiHistory, aiSuggest, importUrl };

@@ -1060,3 +1060,16 @@ footer {
   padding-top: 1rem;
   border-top: 1px solid var(--border-soft);
 }
+
+/* Admin "Access" panel (landing) — per-account feature permissions */
+.access-panel { flex-direction: column; align-items: stretch; gap: 0.4rem; }
+.access-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+.access-row small { color: var(--text-muted); }
+.access-label { font-size: 0.85rem; color: var(--text-muted); }

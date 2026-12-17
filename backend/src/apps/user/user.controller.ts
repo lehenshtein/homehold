@@ -1,14 +1,20 @@
 import { Response } from 'express';
 import prisma from '../../library/prisma';
 import { generateSalt, hashPassword } from '../../library/password';
-import { AuthRequest } from '../../middleware/Authentication';
+import { AuthRequest, PERMISSIONS, Permission, hasPermission } from '../../middleware/Authentication';
 
 const MIN_PASSWORD_LENGTH = 4;
 
 // requireAuthentication runs before this, so req.user is guaranteed set.
 const me = async (req: AuthRequest, res: Response) => {
   const user = req.user!;
-  return res.status(200).json({ username: user.username, role: user.role, isGuest: user.isGuest });
+  return res.status(200).json({
+    username: user.username,
+    role: user.role,
+    isGuest: user.isGuest,
+    // Effective permissions (admins get all), so the UI needn't know the rule.
+    permissions: PERMISSIONS.filter((p) => hasPermission(user, p)),
+  });
 };
 
 // Admin-only: create a new account with a temporary password. The new user
@@ -50,4 +56,33 @@ const list = async (req: AuthRequest, res: Response) => {
   return res.status(200).json(users);
 };
 
-export default { me, create, list };
+// Admin-only: every non-guest account with its granted permissions.
+const listWithPermissions = async (_req: AuthRequest, res: Response) => {
+  const users = await prisma.user.findMany({
+    where: { isGuest: false },
+    select: { id: true, username: true, role: true, permissions: true },
+    orderBy: { username: 'asc' },
+  });
+  return res.status(200).json(users);
+};
+
+// Admin-only: replace a user's permission list. Unknown permission names
+// are rejected; guest can't be granted anything.
+const updatePermissions = async (req: AuthRequest, res: Response) => {
+  const { permissions } = req.body ?? {};
+  if (!Array.isArray(permissions) || !permissions.every((p) => (PERMISSIONS as readonly string[]).includes(p))) {
+    return res.status(400).json({ message: `permissions must be an array of: ${PERMISSIONS.join(', ')}` });
+  }
+  const target = await prisma.user.findUnique({ where: { id: req.params.id } });
+  if (!target) return res.status(404).json({ message: 'User not found' });
+  if (target.isGuest) return res.status(400).json({ message: 'Guest cannot be granted permissions' });
+
+  const updated = await prisma.user.update({
+    where: { id: target.id },
+    data: { permissions: [...new Set(permissions as Permission[])] },
+    select: { id: true, username: true, role: true, permissions: true },
+  });
+  return res.status(200).json(updated);
+};
+
+export default { me, create, list, listWithPermissions, updatePermissions };

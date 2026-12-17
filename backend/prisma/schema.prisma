@@ -25,11 +25,17 @@ model User {
   salt      String
   isGuest   Boolean  @default(false)
   role      String   @default("user")
+  // Feature grants on top of `role`, e.g. ["recipes"]. Admins implicitly
+  // have every permission (see middleware/Authentication.ts hasPermission);
+  // guest never gets any — it's a shared identity.
+  permissions String[] @default([])
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  notes      Note[]
-  noteShares NoteShare[]
+  notes           Note[]
+  noteShares      NoteShare[]
+  recipeFavorites RecipeFavorite[]
+  aiRequests      AiRequest[]
 }
 
 enum NoteType {
@@ -93,4 +99,114 @@ model NoteShare {
   createdAt DateTime @default(now())
 
   @@unique([noteId, userId])
+}
+
+// ===== Recipes (homehold.website/recipes) =====
+// A homehold feature like Notes (not a separate pet project), so its tables
+// live in this schema directly. See CLAUDE.md "Recipes feature".
+
+enum RecipeDifficulty {
+  easy
+  medium
+  hard
+}
+
+model Recipe {
+  id          String           @id @default(uuid())
+  // 'mealdb' | 'web' (schema.org JSON-LD import) | 'ai' (generated)
+  source      String
+  // Stable id within the source (mealdb idMeal, canonical URL for 'web',
+  // uuid for 'ai'), so re-scraping upserts instead of duplicating.
+  sourceId    String
+  sourceUrl   String?
+  title       String
+  image       String?
+  cuisine     String?
+  // Normalized lowercase categories: soup, dessert, meat, fish, side, ...
+  categories  String[]         @default([])
+  servings    Int              @default(4)
+  prepMinutes Int?
+  cookMinutes Int?
+  totalMinutes Int?
+  difficulty  RecipeDifficulty @default(medium)
+  // True for unusual/regional cuisines — feeds the daily "adventurous" tier.
+  exotic      Boolean          @default(false)
+  // Per serving. Null until known (scraped nutrition or AI enrichment).
+  calories    Int?
+  protein     Int?
+  fat         Int?
+  carbs       Int?
+  // [{ name, quantity: number|null, unit: string|null, note: string|null }]
+  ingredients Json
+  steps       String[]
+  // Set once AI enrichment has filled the gaps (time/calories/difficulty),
+  // so the enrich job never re-processes a recipe.
+  enrichedAt  DateTime?
+  createdById String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  favorites   RecipeFavorite[]
+  dailyPicks  DailyPick[]
+
+  @@unique([source, sourceId])
+  @@index([difficulty])
+}
+
+model RecipeFavorite {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recipeId  String
+  recipe    Recipe   @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, recipeId])
+}
+
+// The morning 9: one row per (day, slot). tier = easy | medium | adventurous.
+model DailyPick {
+  id       String @id @default(uuid())
+  day      String // YYYY-MM-DD in RECIPES_TZ
+  slot     Int // 0..8
+  tier     String
+  recipeId String
+  recipe   Recipe @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+
+  @@unique([day, slot])
+  @@index([day])
+}
+
+model TelegramSubscriber {
+  chatId    String   @id
+  username  String?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// One row per AI request. (userId, day, slot) is unique with slot in 1..3,
+// so the daily limit is enforced by the database itself: a 4th concurrent
+// request cannot win a slot even under a race. See recipe/lib/quota.ts.
+model AiRequest {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  day       String
+  slot      Int
+  prompt    String
+  status    String   @default("pending") // pending | done | failed
+  // Recipe ids shown for this request (picked from catalog + generated)
+  recipeIds String[] @default([])
+  message   String?
+  createdAt DateTime @default(now())
+
+  @@unique([userId, day, slot])
+}
+
+// Small key/value store for job bookkeeping (last scrape, telegram offset).
+model AppState {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
 }

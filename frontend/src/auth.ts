@@ -4,6 +4,8 @@ export interface CurrentUser {
   username: string;
   role: string;
   isGuest: boolean;
+  // Effective feature permissions from the backend (admins get all).
+  permissions: string[];
 }
 
 export function isLoggedIn(): boolean {
@@ -45,5 +47,24 @@ export async function createUser(username: string, password: string): Promise<vo
   await apiFetch('/user', {
     method: 'POST',
     body: JSON.stringify({ username, password }),
+  });
+}
+
+export interface AdminUser {
+  id: string;
+  username: string;
+  role: string;
+  permissions: string[];
+}
+
+// Admin-only: accounts with their granted permissions.
+export async function listUsersWithPermissions(): Promise<AdminUser[]> {
+  return apiFetch<AdminUser[]>('/user/admin');
+}
+
+export async function setUserPermissions(id: string, permissions: string[]): Promise<AdminUser> {
+  return apiFetch<AdminUser>(`/user/${encodeURIComponent(id)}/permissions`, {
+    method: 'PUT',
+    body: JSON.stringify({ permissions }),
   });
 }
