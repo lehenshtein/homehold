@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import { addUserToRequest } from './middleware/Authentication';
 import { uploadDir } from './apps/recipe/own.controller';
+import { recipesPreview } from './apps/recipe/og';
 import { AuthenticationRoutes, UserRoutes, NoteRoutes, RecipeRoutes } from './routes';
 
 // The Express app without listen() or background jobs, so the test suite
@@ -21,6 +22,10 @@ export function createApp() {
   app.use('/user', UserRoutes);
   app.use('/note', NoteRoutes);
   app.use('/recipe', RecipeRoutes);
+
+  // Link-preview page for /recipes, public; only preview bots are routed
+  // here by frontend/nginx.conf. See apps/recipe/og.ts.
+  app.get('/og/recipes', recipesPreview);
 
   // Photos of our own recipes. Public by unguessable UUID file name (an
   // <img> can't send the auth header); immutable, files never change.
