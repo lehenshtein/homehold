@@ -32,3 +32,18 @@ export function nextMidnight(now: Date = new Date(), tz: string = recipesTz()): 
   }
   return t;
 }
+
+/** Midnight of today in the recipes timezone (Kyiv), as an instant, whatever the server's own TZ. */
+export function startOfDay(now: Date = new Date(), tz: string = recipesTz()): Date {
+  const day = dayString(now, tz);
+  const [y, m, d] = day.split('-').map(Number);
+  const guess = Date.UTC(y, m - 1, d);
+  // tz offset at that moment: wall-clock time in tz, read as if it were UTC, minus the instant
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      .formatToParts(new Date(guess))
+      .map((p) => [p.type, Number(p.value)]),
+  );
+  const wall = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
+  return new Date(guess - (wall - guess));
+}

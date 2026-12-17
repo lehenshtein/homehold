@@ -60,7 +60,7 @@ describeDb('recipes API', () => {
   });
 
   it('/user/me exposes effective permissions; admin can grant them', async () => {
-    expect((await request(app).get('/user/me').set('authorization', admin)).body.permissions).toEqual(['recipes']);
+    expect((await request(app).get('/user/me').set('authorization', admin)).body.permissions).toEqual(['recipes', 'kitchen-ai']);
     expect((await request(app).get('/user/me').set('authorization', plain)).body.permissions).toEqual([]);
 
     const users = (await request(app).get('/user/admin').set('authorization', admin).expect(200)).body;
@@ -71,6 +71,9 @@ describeDb('recipes API', () => {
     await request(app).put(`/user/${plainUser.id}/permissions`).set('authorization', admin).send({ permissions: ['nope'] }).expect(400);
     await request(app).put(`/user/${plainUser.id}/permissions`).set('authorization', admin).send({ permissions: ['recipes'] }).expect(200);
     await request(app).get('/recipe').set('authorization', plain).expect(200);
+    await request(app).get('/chat/threads').set('authorization', plain).expect(403);
+    await request(app).put(`/user/${plainUser.id}/permissions`).set('authorization', admin).send({ permissions: ['recipes', 'kitchen-ai'] }).expect(200);
+    await request(app).get('/chat/threads').set('authorization', plain).expect(200);
   });
 
   it('filters by category, difficulty, time, search (incl. ingredients)', async () => {

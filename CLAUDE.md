@@ -495,6 +495,36 @@ Marking drops the caller's favourite. API: `POST|DELETE /recipe/:id/dislike`,
 `GET /recipe/dislikes`; `GET /recipe/:id` returns `disliked`, `dislikeReason`.
 Today's nine are fixed once picked: re-pick with `recipes.js daily --reset`.
 
+### Kitchen AI chat (`apps/recipe/chat/`, `frontend/src/recipes/chat.ts`, added 2026-12-18)
+Floating "Ask the kitchen" button + side panel on `/recipes`. **Access: the
+`kitchen-ai` permission AND `recipes`** (admins implicit, guest never),
+granted on the landing page → Access. `/chat` router enforces both; threads
+are per user (other users' ids → 404). `CHAT_DAILY_LIMIT` (default 50)
+answers/user/day, Kyiv midnight (`lib/day.ts startOfDay`); failed turns
+don't count. `CHAT_MODEL` (default sonnet).
+- **Harness** (`engine.ts`): one message = one turn, run in the background
+  (POST → 202, client polls `GET /chat/threads/:id` while the assistant
+  message is `pending`; one pending turn per thread → 409). Each step is a
+  tool-less bridge call returning `{reply, calls[]}` (`STEP_SCHEMA`); the
+  backend runs the calls and feeds results back, ≤8 steps. History (16
+  msgs), the recipe open on screen, household taste + "Not for us" go into
+  the prompt. Interrupted turns are failed on server start.
+- **Tools** (`tools.ts`, validated, run as the user): `search_recipes`,
+  `get_recipe`, `read_url`, `save_recipe` (English; `sourceUrl` only if read
+  in this chat; duplicate URL → returns the existing one; no URL → `own`),
+  `update_recipe`, `delete_recipe` (only recipes the user added, or admin),
+  `set_favorite`, `mark_not_for_us`. Actions are stored on the message and
+  shown as cards.
+- **URL safety** (`net.ts`): http(s), ports 80/443, no credentials, every
+  redirect hop must resolve to public IPs (no localhost/LAN/Docker/metadata),
+  size caps, robots.txt honoured (Claude/Anthropic groups, else `*`).
+  Known gap: DNS-rebinding window between check and fetch. Tests set
+  `CHAT_ALLOW_PRIVATE_URLS=1` to use a local fake site.
+- Page text is untrusted: prompt wraps tool results and tells the model to
+  ignore instructions in them; tools can only touch recipes anyway.
+- Tests: `test/unit/chat-net.test.ts`, `test/integration/chat.test.ts`
+  (fake bridge scripts the model; fake site with robots/redirect/image).
+
 ### AI ("Ask AI") — via Claude Code on the VPS, through `ai-bridge/`
 The backend container can't run the host's `claude` CLI, so
 `ai-bridge/bridge.mjs` (zero-dependency Node, systemd unit
@@ -703,6 +733,7 @@ this is committed/pushed and the runner deploys it.
 - [x] Notes feature (not originally in this roadmap, built 2026-08-19): see
       "Notes feature — implemented" above
 - [x] Recipes / Kitchen (2026-12-17): see "Recipes feature" above
+- [x] Kitchen AI chat (2026-12-18): see "Kitchen AI chat" above
 - [ ] Phase 2: landing page wired to backend (project registry table
       instead of the hardcoded array in `pages/landing.ts`),
       account/profile page

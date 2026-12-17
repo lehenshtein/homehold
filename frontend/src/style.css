@@ -1072,4 +1072,6 @@ footer {
   border-bottom: 1px solid var(--border-soft);
 }
 .access-row small { color: var(--text-muted); }
+.access-check { display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; white-space: nowrap; }
+@media (max-width: 520px) { .access-row { grid-template-columns: 1fr; gap: 0.3rem; } }
 .access-label { font-size: 0.85rem; color: var(--text-muted); }

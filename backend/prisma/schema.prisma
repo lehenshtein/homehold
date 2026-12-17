@@ -36,6 +36,7 @@ model User {
   noteShares      NoteShare[]
   recipeFavorites RecipeFavorite[]
   recipeDislikes  RecipeDislike[]
+  chatThreads     ChatThread[]
   aiRequests      AiRequest[]
 }
 
@@ -226,6 +227,39 @@ model AiRequest {
   createdAt DateTime @default(now())
 
   @@unique([userId, day, slot])
+}
+
+// Kitchen AI chat (apps/recipe/chat/). Private to its owner; needs the
+// 'kitchen-ai' permission on top of 'recipes'.
+model ChatThread {
+  id        String        @id @default(uuid())
+  userId    String
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String        @default("New chat")
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+  messages  ChatMessage[]
+
+  @@index([userId, updatedAt])
+}
+
+model ChatMessage {
+  id        String     @id @default(uuid())
+  threadId  String
+  thread    ChatThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  role      String // user | assistant
+  content   String     @default("")
+  // assistant: pending (tool loop running) | done | failed
+  status    String     @default("done")
+  // assistant, while pending: what it's doing right now ("Reading …")
+  progress  String?
+  // assistant: ChatAction[] (tools/chat/tools.ts) shown as cards
+  actions   Json       @default("[]")
+  // user: the recipe open on screen when it was sent
+  recipeId  String?
+  createdAt DateTime   @default(now())
+
+  @@index([threadId, createdAt])
 }
 
 // Small key/value store for job bookkeeping (last scrape, telegram offset).

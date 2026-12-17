@@ -84,25 +84,33 @@ function renderRecipesCard(): string {
   `;
 }
 
-// Admin: grant/revoke feature permissions per account (currently just
-// 'recipes'). Each checkbox saves immediately.
+// Admin: grant/revoke feature permissions per account. Each checkbox saves
+// immediately. 'kitchen-ai' (the Kitchen chat) only works together with
+// 'recipes'; the backend checks both.
+const ACCESS: Array<[permission: string, label: string]> = [
+  ['recipes', 'Kitchen'],
+  ['kitchen-ai', 'Kitchen AI chat'],
+];
+
 function renderAccessPanel(): string {
   if (!state.adminUsers) return '<p class="auth-status">Loading accounts…</p>';
   const rows = state.adminUsers
     .map((u) => {
       const isAdmin = u.role === 'admin';
-      const on = isAdmin || u.permissions.includes('recipes');
+      const boxes = ACCESS.map(([perm, label]) => {
+        const on = isAdmin || u.permissions.includes(perm);
+        return `<label class="access-check"><input type="checkbox" data-access-user="${u.id}" data-permission="${perm}" ${on ? 'checked' : ''} ${isAdmin ? 'disabled' : ''} /> <span class="access-label">${label}</span></label>`;
+      }).join('');
       return `
-        <label class="access-row">
+        <div class="access-row">
           <span>${escapeHtml(u.username)}${isAdmin ? ' <small>(admin — always)</small>' : ''}</span>
-          <input type="checkbox" data-access-user="${u.id}" data-permission="recipes" ${on ? 'checked' : ''} ${isAdmin ? 'disabled' : ''} />
-          <span class="access-label">Kitchen</span>
-        </label>`;
+          ${boxes}
+        </div>`;
     })
     .join('');
   return `
     <div class="auth-form access-panel">
-      <strong>Who can use the Kitchen</strong>
+      <strong>Who can use the Kitchen and its AI chat</strong>
       ${rows || '<p class="auth-status">No accounts yet.</p>'}
       <button type="button" class="btn btn-text btn-neutral" id="cancel-panel">Close</button>
     </div>`;

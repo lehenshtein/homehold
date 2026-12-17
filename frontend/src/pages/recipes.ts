@@ -12,6 +12,7 @@ import {
 import { formatAmount, scaleFactor, scaleIngredient } from '../recipes/scale';
 import { newEditor, renderEditor, wireEditor, type EditorState } from '../recipes/ours';
 import { renderTaste, wireTaste } from '../recipes/taste-view';
+import { chatPageChanged, mountChat, unmountChat } from '../recipes/chat';
 import type { TasteProfile, TasteResponse } from '../recipes/api';
 
 // homehold.website/recipes — one page, several views, URL-addressable via
@@ -587,6 +588,7 @@ function renderUnsafe(): void {
       <footer class="k-footer">Recipes from TheMealDB, their original authors, and us. Homehold Kitchen.</footer>
     </div>`;
   attachHandlers();
+  chatPageChanged();
 }
 
 function render(): void {
@@ -690,8 +692,25 @@ function readUrl(): void {
 function navigate(href: string): void {
   history.pushState(null, '', href);
   readUrl();
+  chatPageChanged(true);
   render();
   loadView();
+}
+
+/** Kitchen AI chat (recipes/chat.ts): only with the 'kitchen-ai' permission; the API enforces it too. */
+function maybeMountChat(): void {
+  if (!state.user?.permissions.includes('kitchen-ai')) return;
+  mountChat({
+    currentRecipe: () => (state.recipeId && state.detail?.id === state.recipeId ? { id: state.detail.id, title: state.detail.title } : null),
+    navigate,
+    changed: (recipeId) => {
+      // lists may have changed; reload what's on screen
+      state.list = null;
+      state.favorites = null;
+      state.ours = null;
+      if (!state.recipeId || state.recipeId === recipeId) loadView();
+    },
+  });
 }
 
 // Only the results container repaints while filtering/searching, so the
@@ -738,6 +757,7 @@ function attachGateHandlers(): void {
         state.busy = false;
         render();
         if (hasAccess()) {
+          maybeMountChat();
           void recipesApi.quota().then((q) => { state.quota = q; render(); }).catch(() => undefined);
           loadView();
         }
@@ -746,6 +766,7 @@ function attachGateHandlers(): void {
   });
   document.getElementById('k-logout')?.addEventListener('click', () => {
     logout();
+    unmountChat();
     state.user = null;
     render();
   });
@@ -1001,6 +1022,7 @@ export async function initRecipes(): Promise<void> {
   state.checking = false;
   render();
   if (hasAccess()) {
+    maybeMountChat();
     loadView();
     recipesApi.quota().then((q) => { state.quota = q; render(); }).catch(() => undefined);
   }
