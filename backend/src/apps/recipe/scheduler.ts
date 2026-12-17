@@ -1,4 +1,5 @@
 import { Cron } from 'croner';
+import { crawlSites } from './sources/sites';
 import { enrichBatch } from './ai/enrich';
 import { ensureDailyPicks } from './daily.service';
 import { scrapeMealDb } from './importer';
@@ -21,6 +22,11 @@ export function startRecipeJobs(): void {
 
   new Cron(process.env.SCRAPE_CRON || '0 3 * * 1', opts, async () => {
     await scrapeMealDb();
+  });
+  // Curated Slavic sites (sources/sites.ts): only new posts are fetched.
+  new Cron(process.env.SITES_CRON || '0 4 * * 0', opts, async () => {
+    const reports = await crawlSites(() => undefined);
+    console.log(`[jobs] sites ${JSON.stringify(reports.map((r) => [r.site, r.imported]))}`);
   });
   new Cron(process.env.ENRICH_CRON || '15 3 * * *', opts, async () => {
     const n = await enrichBatch(Number(process.env.ENRICH_DAILY_LIMIT) || 160);

@@ -6,6 +6,7 @@ import { scrapeMealDb, upsertRecipe } from '../apps/recipe/importer';
 import { dayString } from '../apps/recipe/lib/day';
 import { formatDailyPost } from '../apps/recipe/lib/telegram-format';
 import { fetchRecipeFromUrl } from '../apps/recipe/sources/jsonld';
+import { crawlSites } from '../apps/recipe/sources/sites';
 import { broadcastDaily, sendDailyTo, siteUrl } from '../apps/recipe/telegram';
 
 // Operator CLI for the recipes feature. In the container:
@@ -14,6 +15,8 @@ import { broadcastDaily, sendDailyTo, siteUrl } from '../apps/recipe/telegram';
 //
 //   scrape [--limit N] [--dry-run]   pull TheMealDB into the catalog
 //   import <url>                     import one schema.org recipe page
+//   sites [--only ID] [--limit N] [--dry-run]  crawl the curated Slavic sites
+//                                    (sources/sites.ts; only new URLs)
 //   enrich [--limit N]               AI-fill time/difficulty/nutrition
 //   daily [--day YYYY-MM-DD] [--reset]  pick the nine and print the TG post
 //                                    (--reset re-picks, e.g. after taste edits)
@@ -33,6 +36,9 @@ async function main() {
   switch (command) {
     case 'scrape':
       await scrapeMealDb(console.log, { limit: Number(flag('limit')) || undefined, dryRun: process.argv.includes('--dry-run') });
+      break;
+    case 'sites':
+      console.table(await crawlSites(console.log, { only: flag('only'), limit: Number(flag('limit')) || undefined, dryRun: process.argv.includes('--dry-run') }));
       break;
     case 'import': {
       const recipe = await fetchRecipeFromUrl(arg);
@@ -67,7 +73,7 @@ async function main() {
       break;
     }
     default:
-      console.log('usage: recipes <scrape|import|enrich|daily|send|broadcast|stats> (see src/scripts/recipes.ts)');
+      console.log('usage: recipes <scrape|sites|import|enrich|daily|send|broadcast|stats> (see src/scripts/recipes.ts)');
       process.exitCode = 1;
   }
 }

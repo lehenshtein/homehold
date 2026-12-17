@@ -407,6 +407,17 @@ it on the landing page → **Access** (`GET /user/admin`,
   in the daily menu or the shared catalog list (only in favourites and the
   asker's AI history).
 
+### Curated Slavic sites (`sources/sites.ts`, added 2026-12-17)
+Sitemap crawl of a few English-language blogs (polonist, letthebakingbegin,
+alyonascooking, whereismyspoon, recipesfromeurope) through the JSON-LD
+parser; `scope: 'slavic'` sites keep only recipes whose cuisine or dish name
+is Slavic. Only unseen URLs are fetched (imported ones via `sourceId`,
+skipped ones remembered in `AppState sites:skipped:<id>`), 1.5 s between
+requests per host. Weekly job Sunday 04:00 (`SITES_CRON`); by hand:
+`recipes.js sites [--only ID] [--limit N] [--dry-run]`. Before adding a site:
+robots.txt must allow it and must not block Claude/Anthropic agents, and its
+JSON-LD must carry ingredients + steps (see the exclusion note in the file).
+
 ### Our taste + our own recipes (added 2026-12-17)
 - **`TasteProfile`** (single row `id='household'`, shared by everyone with
   access; `lib/taste.ts`): per-cuisine-group / cuisine / dish-type levels
