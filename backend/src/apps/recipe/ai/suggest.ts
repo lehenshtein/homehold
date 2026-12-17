@@ -6,7 +6,8 @@ import { CATEGORIES, Difficulty, Ingredient } from '../lib/types';
 import { callBridge } from './bridge';
 import { SUGGEST_SYSTEM, suggestPrompt, suggestSchema } from './prompts';
 import { describeTaste } from '../lib/taste';
-import { favoriteSignals, loadTaste, ownReferences } from '../taste.service';
+import { scoringContext } from '../taste.service';
+import { DISLIKE_EXCLUDE, DislikedRef, describeSignature } from '../lib/dislike';
 
 interface GeneratedRecipe {
   title: string;
@@ -37,26 +38,42 @@ export interface SuggestResult {
 
 export const MAX_PROMPT_LENGTH = 500;
 
-export async function buildCatalogLines(): Promise<string[]> {
+/**
+ * Catalog for the AI, one line per recipe. `skip` drops "Not for us"
+ * dishes and their near-twins, so the model can't pick them at all.
+ */
+export async function buildCatalogLines(skip: (r: { id: string; title: string; cuisine: string | null; categories: string[]; ingredients: unknown }) => boolean = () => false): Promise<string[]> {
   const recipes = await prisma.recipe.findMany({
     where: { source: { notIn: ['ai', 'own'] } },
-    select: { id: true, title: true, cuisine: true, categories: true, difficulty: true, totalMinutes: true, calories: true },
+    select: { id: true, title: true, cuisine: true, categories: true, difficulty: true, totalMinutes: true, calories: true, ingredients: true },
     orderBy: { title: 'asc' },
   });
-  return recipes.map((r) =>
+  return recipes.filter((r) => !skip(r)).map((r) =>
     [r.id, r.title, r.cuisine ?? '-', r.categories.join(',') || '-', r.difficulty, r.totalMinutes ?? '?', r.calories ?? '?'].join(' | '),
   );
 }
 
+/** The "Not for us" list as prompt text: what each bad dish is, and why. */
+export function describeDisliked(disliked: DislikedRef[]): string {
+  if (!disliked.length) return '';
+  const lines = disliked.slice(0, 30).map((d) => {
+    const what = [describeSignature(d.signature), [...d.ref.keys].slice(0, 6).join(', ')].filter(Boolean).join('; ');
+    return `- ${d.title}${what ? ` (${what})` : ''}${d.reason ? ` - "${d.reason}"` : ''}`;
+  });
+  return `\nDishes they marked as BAD ("not for us"). Never pick or write these, nor anything built on the same idea (same kind of base, same sweet/savoury combination, same main ingredients), unless the request explicitly asks for it:\n${lines.join('\n')}`;
+}
+
 export async function suggestRecipes(userId: string, request: string): Promise<SuggestResult> {
-  const [catalog, taste, signals, own] = await Promise.all([buildCatalogLines(), loadTaste(), favoriteSignals(), ownReferences()]);
+  const ctx = await scoringContext();
+  const { taste, signals, refs: own, disliked } = ctx;
+  const catalog = await buildCatalogLines((r) => ctx.likeBad(r) >= DISLIKE_EXCLUDE);
   const ownText = own.length
     ? `\nDishes they cook themselves and love (the best guide to their taste; suggest things in this spirit, not these exact dishes):\n${own
         .slice(0, 30)
         .map((r) => `- ${r.title}${r.cuisine ? ` (${r.cuisine})` : ''}: ${[...r.keys].slice(0, 8).join(', ')}`)
         .join('\n')}`
     : '';
-  const tasteText = (describeTaste(taste, signals.titles) + ownText).trim();
+  const tasteText = (describeTaste(taste, signals.titles) + ownText + describeDisliked(disliked)).trim();
   const { data } = await callBridge<SuggestOutput>({
     system: tasteText
       ? `${SUGGEST_SYSTEM}\n\nThe household's taste (use it to rank and to shape new recipes, unless the request says otherwise; avoided ingredients are hard constraints):\n${tasteText}`

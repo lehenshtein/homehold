@@ -14,6 +14,7 @@ router.get('/', controller.list);
 router.get('/facets', controller.facets);
 router.get('/daily', controller.daily);
 router.get('/taste', controller.getTaste);
+router.get('/dislikes', controller.dislikes);
 router.put('/taste', controller.putTaste);
 router.get('/ai/quota', controller.aiQuota);
 router.get('/ai/history', controller.aiHistory);
@@ -28,5 +29,7 @@ router.get('/:id', controller.read);
 router.get('/:id/similar', own.similar);
 router.post('/:id/favorite', controller.addFavorite);
 router.delete('/:id/favorite', controller.removeFavorite);
+router.post('/:id/dislike', controller.addDislike);
+router.delete('/:id/dislike', controller.removeDislike);
 
 export = router;

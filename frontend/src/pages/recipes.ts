@@ -35,6 +35,8 @@ interface State {
   filters: Filters;
   list: { total: number; page: number; items: RecipeSummary[] } | null;
   favorites: RecipeSummary[] | null;
+  /** "Not for us" form open on the recipe page */
+  dislikeOpen: boolean;
   detail: RecipeDetail | null;
   servings: number;
   checked: Set<number>;
@@ -70,6 +72,7 @@ const state: State = {
   filters: { ...EMPTY_FILTERS },
   list: null,
   favorites: null,
+  dislikeOpen: false,
   detail: null,
   servings: 4,
   checked: new Set(),
@@ -407,9 +410,11 @@ function renderDetail(): string {
         </div>
         <div class="k-recipe-actions">
           ${r.canEdit ? `<a class="k-button ghost small" href="${url({ view: 'edit', id: r.id })}" data-nav>Edit</a>` : ''}
+          <button type="button" class="k-button ghost small k-nope${r.disliked ? ' on' : ''}" id="k-nope" aria-pressed="${r.disliked}">${r.disliked ? 'Not for us ✓' : 'Not for us'}</button>
           ${heart(r, true)}
         </div>
       </header>
+      <div id="k-verdict">${renderVerdict()}</div>
       <dl class="k-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')}</dl>
       ${r.estimated ? '<p class="k-fineprint">Time, effort and nutrition are estimates.</p>' : ''}
       <div class="k-recipe-body">
@@ -438,6 +443,75 @@ function renderDetail(): string {
         <div id="k-similar">${renderSimilar()}</div>
       </section>
     </article>`;
+}
+
+/** "Not for us": the reason form, or the note that it's marked. */
+function renderVerdict(): string {
+  const r = state.detail;
+  if (!r) return '';
+  if (r.disliked) {
+    return `<div class="k-verdict">
+      <p><strong>Not for us.</strong> ${r.dislikeReason ? `“${escapeHtml(r.dislikeReason)}” ` : ''}Dishes like this now sink in “Our taste”, the closest ones leave the daily nine, and the AI is told to avoid the idea.</p>
+      <button type="button" class="k-link" id="k-nope-undo">Undo</button>
+    </div>`;
+  }
+  if (!state.dislikeOpen) return '';
+  return `<form class="k-verdict" id="k-nope-form">
+    <label for="k-nope-reason">What’s wrong with it? <span>Optional, but it teaches the AI the idea, e.g. “no sweet milk dishes with pasta or grains”.</span></label>
+    <input id="k-nope-reason" maxlength="200" autocomplete="off" placeholder="Too sweet, weird combination, …" />
+    <div class="k-verdict-actions">
+      <button type="submit" class="k-button small">Mark as not for us</button>
+      <button type="button" class="k-link" id="k-nope-cancel">Cancel</button>
+    </div>
+  </form>`;
+}
+
+function wireVerdict(): void {
+  const r = state.detail;
+  if (!r) return;
+  const repaint = () => {
+    setHtml('k-verdict', renderVerdict());
+    const b = document.getElementById('k-nope');
+    if (b) {
+      b.classList.toggle('on', r.disliked);
+      b.setAttribute('aria-pressed', String(r.disliked));
+      b.textContent = r.disliked ? 'Not for us ✓' : 'Not for us';
+    }
+    if (r.disliked) document.querySelectorAll<HTMLButtonElement>(`[data-fav="${r.id}"]`).forEach((x) => {
+      x.classList.remove('on');
+      x.setAttribute('aria-pressed', 'false');
+    });
+    wireVerdict();
+  };
+  const save = (on: boolean, reason?: string) =>
+    void recipesApi.dislike(r.id, on, reason).then(
+      (res) => {
+        r.disliked = res.disliked;
+        r.dislikeReason = res.reason;
+        state.dislikeOpen = false;
+        if (on) updateFavoriteEverywhere(r.id, false);
+        // daily/browse orders change; reload them next time
+        state.list = null;
+        repaint();
+      },
+      (err) => {
+        state.error = err instanceof Error ? err.message : 'Could not save';
+        render();
+      },
+    );
+  const nope = document.getElementById('k-nope');
+  if (nope) nope.onclick = () => {
+    if (r.disliked) return document.getElementById('k-nope-undo')?.focus();
+    state.dislikeOpen = !state.dislikeOpen;
+    repaint();
+    document.getElementById('k-nope-reason')?.focus();
+  };
+  document.getElementById('k-nope-cancel')?.addEventListener('click', () => { state.dislikeOpen = false; repaint(); });
+  document.getElementById('k-nope-undo')?.addEventListener('click', () => save(false));
+  document.getElementById('k-nope-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    save(true, (document.getElementById('k-nope-reason') as HTMLInputElement | null)?.value.trim() ?? '');
+  });
 }
 
 function renderSimilar(): string {
@@ -541,6 +615,7 @@ function loadView(): void {
   if (state.recipeId) {
     const id = state.recipeId;
     state.detail = null;
+    state.dislikeOpen = false;
     state.similar = null;
     state.photoIndex = 0;
     state.checked = new Set();
@@ -801,6 +876,7 @@ function attachHandlers(): void {
       document.querySelectorAll('[data-photo]').forEach((x) => x.classList.toggle('on', x === b));
     }),
   );
+  wireVerdict();
   document.getElementById('k-ai-like')?.addEventListener('click', (e) => {
     const title = (e.currentTarget as HTMLElement).dataset.title ?? '';
     state.aiPrefill = `Something new in the spirit of our “${title}” — similar ingredients or feel, but a dish we haven’t cooked yet.`;

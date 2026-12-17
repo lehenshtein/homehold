@@ -172,9 +172,11 @@ const daily = async (req: AuthRequest, res: Response) => {
 const read = async (req: AuthRequest, res: Response) => {
   const recipe = await prisma.recipe.findUnique({ where: { id: req.params.id } });
   if (!recipe) return res.status(404).json({ message: 'Recipe not found' });
-  const favorite = !!(await prisma.recipeFavorite.findUnique({
-    where: { userId_recipeId: { userId: req.user!.id, recipeId: recipe.id } },
-  }));
+  const [fav, dislike] = await Promise.all([
+    prisma.recipeFavorite.findUnique({ where: { userId_recipeId: { userId: req.user!.id, recipeId: recipe.id } } }),
+    prisma.recipeDislike.findUnique({ where: { userId_recipeId: { userId: req.user!.id, recipeId: recipe.id } } }),
+  ]);
+  const favorite = !!fav;
   const { createdById, enrichedAt, ...rest } = recipe;
   const author = createdById && recipe.source === 'own'
     ? (await prisma.user.findUnique({ where: { id: createdById }, select: { username: true } }))?.username ?? null
@@ -183,6 +185,8 @@ const read = async (req: AuthRequest, res: Response) => {
     ...rest,
     estimated: !enrichedAt && recipe.source !== 'web' && recipe.source !== 'own',
     favorite,
+    disliked: !!dislike,
+    dislikeReason: dislike?.reason ?? null,
     author,
     canEdit: recipe.source === 'own' && (createdById === req.user!.id || req.user!.role === 'admin'),
   });
@@ -202,6 +206,42 @@ const addFavorite = async (req: AuthRequest, res: Response) => {
 const removeFavorite = async (req: AuthRequest, res: Response) => {
   await prisma.recipeFavorite.deleteMany({ where: { userId: req.user!.id, recipeId: req.params.id } });
   return res.status(200).json({ favorite: false });
+};
+
+export const MAX_DISLIKE_REASON = 200;
+
+/**
+ * POST /recipe/:id/dislike {reason?} — "Not for us". Pushes this dish and
+ * anything like it down for the whole household and out of the daily menu
+ * (taste.service.ts); the AI sees it with the reason. Also drops it from
+ * the caller's favourites, which would contradict it.
+ */
+const addDislike = async (req: AuthRequest, res: Response) => {
+  const recipe = await prisma.recipe.findUnique({ where: { id: req.params.id }, select: { id: true } });
+  if (!recipe) return res.status(404).json({ message: 'Recipe not found' });
+  const raw = (req.body ?? {}).reason;
+  if (raw !== undefined && raw !== null && typeof raw !== 'string') return res.status(400).json({ message: 'reason must be text' });
+  const reason = typeof raw === 'string' && raw.trim() ? raw.trim().slice(0, MAX_DISLIKE_REASON) : null;
+  const key = { userId_recipeId: { userId: req.user!.id, recipeId: recipe.id } };
+  await prisma.$transaction([
+    prisma.recipeDislike.upsert({ where: key, create: { userId: req.user!.id, recipeId: recipe.id, reason }, update: { reason } }),
+    prisma.recipeFavorite.deleteMany({ where: { userId: req.user!.id, recipeId: recipe.id } }),
+  ]);
+  return res.status(200).json({ disliked: true, reason });
+};
+
+const removeDislike = async (req: AuthRequest, res: Response) => {
+  await prisma.recipeDislike.deleteMany({ where: { userId: req.user!.id, recipeId: req.params.id } });
+  return res.status(200).json({ disliked: false, reason: null });
+};
+
+/** GET /recipe/dislikes — everything the household marked "Not for us". */
+const dislikes = async (_req: AuthRequest, res: Response) => {
+  const rows = await prisma.recipeDislike.findMany({
+    orderBy: { createdAt: 'desc' },
+    select: { reason: true, createdAt: true, user: { select: { username: true } }, recipe: { select: SUMMARY_SELECT } },
+  });
+  return res.status(200).json(rows.map((r) => ({ ...r.recipe, favorite: false, reason: r.reason, by: r.user.username, at: r.createdAt })));
 };
 
 /** GET /recipe/ai/quota */
@@ -302,4 +342,4 @@ const importUrl = async (req: AuthRequest, res: Response) => {
   }
 };
 
-export default { list, facets, getTaste, putTaste, daily, read, addFavorite, removeFavorite, aiQuota, aiHistory, aiSuggest, importUrl };
+export default { list, facets, getTaste, putTaste, daily, read, addFavorite, removeFavorite, addDislike, removeDislike, dislikes, aiQuota, aiHistory, aiSuggest, importUrl };

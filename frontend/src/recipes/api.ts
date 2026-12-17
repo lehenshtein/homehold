@@ -30,6 +30,9 @@ export interface RecipeDetail extends Omit<RecipeSummary, 'favorite'> {
   steps: string[];
   estimated: boolean;
   favorite: boolean;
+  /** The caller marked it "Not for us" (steers the whole household away). */
+  disliked: boolean;
+  dislikeReason: string | null;
   photos: string[];
   author: string | null;
   canEdit: boolean;
@@ -132,6 +135,11 @@ export const recipesApi = {
   get: (id: string) => apiFetch<RecipeDetail>(`/recipe/${encodeURIComponent(id)}`),
   favorite: (id: string, on: boolean) =>
     apiFetch<{ favorite: boolean }>(`/recipe/${encodeURIComponent(id)}/favorite`, { method: on ? 'POST' : 'DELETE' }),
+  dislike: (id: string, on: boolean, reason?: string) =>
+    apiFetch<{ disliked: boolean; reason: string | null }>(`/recipe/${encodeURIComponent(id)}/dislike`, {
+      method: on ? 'POST' : 'DELETE',
+      ...(on ? { body: JSON.stringify({ reason: reason ?? '' }) } : {}),
+    }),
   quota: () => apiFetch<Quota>('/recipe/ai/quota'),
   history: () => apiFetch<AiAnswer[]>('/recipe/ai/history'),
   ask: (prompt: string) => apiFetch<AiAnswer>('/recipe/ai', { method: 'POST', body: JSON.stringify({ prompt }) }),

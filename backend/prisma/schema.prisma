@@ -35,6 +35,7 @@ model User {
   notes           Note[]
   noteShares      NoteShare[]
   recipeFavorites RecipeFavorite[]
+  recipeDislikes  RecipeDislike[]
   aiRequests      AiRequest[]
 }
 
@@ -154,10 +155,26 @@ model Recipe {
   updatedAt   DateTime         @updatedAt
 
   favorites   RecipeFavorite[]
+  dislikes    RecipeDislike[]
   dailyPicks  DailyPick[]
 
   @@unique([source, sourceId])
   @@index([difficulty])
+}
+
+// "Not for us": marked by anyone, steers the whole household's picks away
+// from this dish and anything like it (lib/dislike.ts, taste.service.ts) and
+// is shown to the AI with the optional reason.
+model RecipeDislike {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recipeId  String
+  recipe    Recipe   @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  reason    String?
+  createdAt DateTime @default(now())
+
+  @@unique([userId, recipeId])
 }
 
 model RecipeFavorite {

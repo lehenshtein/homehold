@@ -13,6 +13,7 @@ export async function resetData() {
   await prisma.$transaction([
     prisma.aiRequest.deleteMany(),
     prisma.recipeFavorite.deleteMany(),
+    prisma.recipeDislike.deleteMany(),
     prisma.dailyPick.deleteMany(),
     prisma.recipe.deleteMany(),
     prisma.telegramSubscriber.deleteMany(),

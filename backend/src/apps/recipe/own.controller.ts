@@ -9,6 +9,8 @@ import { splitSteps } from './lib/classify';
 import { parseIngredientLine } from './lib/ingredients';
 import { finalizeRecipe } from './lib/normalize';
 import { ingredientKeys, similarity } from './lib/similarity';
+import { DISLIKE_EXCLUDE } from './lib/dislike';
+import { scoringContext } from './taste.service';
 import { CATEGORIES, Difficulty, Ingredient } from './lib/types';
 
 // "Our recipes": dishes the household cooks and loves, written by hand,
@@ -190,11 +192,16 @@ const similar = async (req: AuthRequest, res: Response) => {
   const keysOf = (ing: unknown) => ingredientKeys(((ing as Ingredient[]) ?? []).map((i) => i.name));
   const ref = { id: target.id, cuisine: target.cuisine, categories: target.categories, keys: keysOf(target.ingredients) };
 
-  const pool = await prisma.recipe.findMany({
-    where: { source: { notIn: ['ai', 'own'] }, NOT: { id: target.id } },
-    select: { id: true, cuisine: true, categories: true, ingredients: true },
-  });
+  const [pool, ctx] = await Promise.all([
+    prisma.recipe.findMany({
+      where: { source: { notIn: ['ai', 'own'] }, NOT: { id: target.id } },
+      select: { id: true, title: true, cuisine: true, categories: true, ingredients: true },
+    }),
+    scoringContext(),
+  ]);
   const top = pool
+    // never suggest "Not for us" dishes or their twins
+    .filter((r) => ctx.likeBad(r) < DISLIKE_EXCLUDE)
     .map((r) => ({ id: r.id, s: similarity({ cuisine: r.cuisine, categories: r.categories, keys: keysOf(r.ingredients) }, ref) }))
     .filter((x) => x.s >= 0.12)
     .sort((a, b) => b.s - a.s)

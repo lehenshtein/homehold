@@ -25,12 +25,13 @@ export async function ensureDailyPicks(day: string = dayString()): Promise<PostI
         // the daily nine is for discovering new dishes *like* them.
         where: { source: { notIn: ['ai', 'own'] } },
         select: {
-          id: true, difficulty: true, exotic: true, totalMinutes: true, categories: true, cuisine: true, image: true,
+          id: true, title: true, difficulty: true, exotic: true, totalMinutes: true, categories: true, cuisine: true, image: true,
           calories: true, ingredients: true,
         },
       })
     )
-      // "Never" cuisines/types and avoided ingredients never reach the menu.
+      // "Never" cuisines/types, avoided ingredients and dishes like a "Not for
+      // us" one never reach the menu.
       .filter((r) => !ctx.excluded(r))
       .map((r) => ({
         id: r.id,

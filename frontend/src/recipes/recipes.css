@@ -681,3 +681,34 @@ body.kitchen {
 @media (max-width: 560px) { .k-level { min-width: 0; padding: 0.38rem 0.5rem; } .k-taste-row { align-items: flex-start; flex-direction: column; } }
 
 @media (max-width: 900px) { .k-nav { gap: 1rem; flex-wrap: wrap; } }
+
+/* ---------- "Not for us" ---------- */
+
+.k-nope.on { border-color: var(--k-accent); color: var(--k-accent); }
+.k-nope.on:hover { background: var(--k-accent); color: var(--k-bg); }
+.k-verdict {
+  margin: 1rem 0 1.2rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--k-line);
+  border-left: 3px solid var(--k-accent);
+  background: var(--k-accent-soft);
+  border-radius: var(--k-radius);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1rem;
+}
+.k-verdict p { margin: 0; flex: 1 1 20rem; font-size: 0.88rem; }
+.k-verdict label { flex: 1 1 100%; font-size: 0.88rem; font-weight: 500; }
+.k-verdict label span { display: block; font-weight: 400; color: var(--k-soft); font-size: 0.8rem; }
+.k-verdict input {
+  flex: 1 1 18rem;
+  font: inherit;
+  font-size: 0.9rem;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--k-line);
+  border-radius: var(--k-radius);
+  background: var(--k-surface);
+  color: var(--k-ink);
+}
+.k-verdict-actions { display: flex; align-items: center; gap: 0.8rem; }

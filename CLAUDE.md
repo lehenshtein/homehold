@@ -471,6 +471,30 @@ bot token**, so never enable it in dev while prod runs.
 built by pure functions and **pinned by snapshot tests**, so a format change
 has to be accepted on purpose (`npx vitest run -u`).
 
+### Link previews (`og.ts`, added 2026-12-17)
+Telegram & co. don't run JS, so `frontend/nginx.conf` routes **preview bots
+only** (`map $http_user_agent $is_preview_bot`) on `= /recipes` to the
+public backend `GET /og/recipes?r=<id>`: og:title/description/image of that
+recipe (cover photo, "cuisine · N min · level · kcal"), or the generic card
+`frontend/public/og-kitchen.jpg` (1200×630). People still get the SPA.
+Telegram caches previews: refresh an old link via @WebpageBot.
+
+### "Not for us" (`RecipeDislike`, `lib/dislike.ts`, added 2026-12-17)
+Anyone can mark a recipe (optional reason ≤200 chars); it steers the whole
+household. Plain ingredient similarity misses bad *ideas* (milk, sugar,
+flour are staples), so each dish also gets a signature: starch **base**
+(only when the title names it, or a porridge/pudding title; baking never
+counts), **sweet** (sweet words and no savoury marker) and **dairy**. A
+sweet disliked dish matches candidates by how much of its signature they
+carry (another starch counts 0.7); savoury dislikes use ingredient
+similarity only, so "pasta with cream" doesn't sink carbonara.
+`likeBad` ≥ 0.45 → affinity penalty up to −5; ≥ 0.8 (or the dish itself) →
+out of the daily nine, the AI catalog and "You might also like". The AI
+prompt lists the dishes, their signature and reasons (`describeDisliked`).
+Marking drops the caller's favourite. API: `POST|DELETE /recipe/:id/dislike`,
+`GET /recipe/dislikes`; `GET /recipe/:id` returns `disliked`, `dislikeReason`.
+Today's nine are fixed once picked: re-pick with `recipes.js daily --reset`.
+
 ### AI ("Ask AI") — via Claude Code on the VPS, through `ai-bridge/`
 The backend container can't run the host's `claude` CLI, so
 `ai-bridge/bridge.mjs` (zero-dependency Node, systemd unit
@@ -496,7 +520,8 @@ or update: `sh ai-bridge/install.sh`; logs: `journalctl -u homehold-ai-bridge`.
 ALL, `difficulty` csv, `cuisine`, `maxMinutes`, `maxCalories`,
 `minProtein`, `exotic=1`, `favorites=1`, `sort=title|quick|light|new`,
 `page`), `GET /facets`, `GET /daily`, `GET /ai/quota`, `GET /ai/history`,
-`POST /ai`, `POST /import` (admin), `GET /:id`, `POST|DELETE /:id/favorite`.
+`POST /ai`, `POST /import` (admin), `GET /:id`, `POST|DELETE /:id/favorite`,
+`GET /dislikes`, `POST|DELETE /:id/dislike`.
 Literal routes stay above `/:id` (same trap as notes).
 
 ### Frontend (`pages/recipes.ts`, `recipes/`)
