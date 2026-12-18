@@ -21,8 +21,8 @@ import type { TasteProfile, TasteResponse } from '../recipes/api';
 // rule: anything typed into (search, AI prompt) is never re-rendered while
 // focused — only its result containers are (setHtml).
 
-type View = 'today' | 'browse' | 'ours' | 'edit' | 'favorites' | 'taste' | 'ai';
-const VIEWS: View[] = ['today', 'browse', 'ours', 'edit', 'favorites', 'taste', 'ai'];
+type View = 'today' | 'browse' | 'random' | 'ours' | 'edit' | 'favorites' | 'taste' | 'ai';
+const VIEWS: View[] = ['today', 'browse', 'random', 'ours', 'edit', 'favorites', 'taste', 'ai'];
 
 interface State {
   checking: boolean;
@@ -36,6 +36,8 @@ interface State {
   filters: Filters;
   list: { total: number; page: number; items: RecipeSummary[] } | null;
   favorites: RecipeSummary[] | null;
+  /** "Random" tab: 20 recipes, reshuffled on demand */
+  random: RecipeSummary[] | null;
   /** "Not for us" form open on the recipe page */
   dislikeOpen: boolean;
   detail: RecipeDetail | null;
@@ -58,7 +60,7 @@ interface State {
 }
 
 const EMPTY_FILTERS: Filters = {
-  search: '', category: [], difficulty: [], cuisine: '', maxMinutes: null, maxCalories: null, exotic: false, sort: 'taste',
+  search: '', category: [], difficulty: [], cuisine: '', maxMinutes: null, maxCalories: null, exotic: false, site: '', sort: 'taste',
 };
 
 const state: State = {
@@ -73,6 +75,7 @@ const state: State = {
   filters: { ...EMPTY_FILTERS },
   list: null,
   favorites: null,
+  random: null,
   dislikeOpen: false,
   detail: null,
   servings: 4,
@@ -212,6 +215,7 @@ function renderHeader(): string {
       <nav class="k-nav">
         ${tab('today', 'Today')}
         ${tab('browse', 'Browse')}
+        ${tab('random', 'Random')}
         ${tab('ours', 'Ours')}
         ${tab('favorites', 'Favourites')}
         ${tab('taste', 'Our taste')}
@@ -255,7 +259,7 @@ function chip(group: string, value: string, label: string, on: boolean, count?: 
 
 function activeFilterCount(): number {
   const f = state.filters;
-  return f.category.length + f.difficulty.length + (f.cuisine ? 1 : 0) + (f.maxMinutes ? 1 : 0) + (f.maxCalories ? 1 : 0) + (f.exotic ? 1 : 0);
+  return f.category.length + f.difficulty.length + (f.cuisine ? 1 : 0) + (f.site ? 1 : 0) + (f.maxMinutes ? 1 : 0) + (f.maxCalories ? 1 : 0) + (f.exotic ? 1 : 0);
 }
 
 function renderFilterPanel(): string {
@@ -286,6 +290,13 @@ function renderFilterPanel(): string {
         <select id="k-cuisine" class="k-select">
           <option value="">Any cuisine</option>
           ${(facets?.cuisines ?? []).map((c) => `<option value="${escapeHtml(c.value)}"${f.cuisine === c.value ? ' selected' : ''}>${escapeHtml(c.value)} (${c.count})</option>`).join('')}
+        </select>
+      </div>
+      <div class="k-filter-group">
+        <h4>Source</h4>
+        <select id="k-site" class="k-select">
+          <option value="">Any source</option>
+          ${(facets?.sites ?? []).map((x) => `<option value="${escapeHtml(x.value)}"${f.site === x.value ? ' selected' : ''}>${escapeHtml(x.label)} (${x.count})</option>`).join('')}
         </select>
       </div>
       <div class="k-filter-group">
@@ -326,6 +337,17 @@ function renderBrowse(): string {
       <div id="k-filters" class="k-filters"${state.showFilters ? '' : ' hidden'}>${renderFilterPanel()}</div>
     </section>
     <div id="k-results">${renderResults()}</div>`;
+}
+
+function renderRandom(): string {
+  return `
+    <section class="k-hero compact">
+      <p class="k-eyebrow">Can't decide?</p>
+      <h1>Twenty at random</h1>
+      <p class="k-lede">A fresh handful from the whole pantry every time. “Not for us” dishes stay out.</p>
+      <p><button type="button" class="k-button" id="k-shuffle"${state.random ? '' : ' disabled'}>Shuffle</button></p>
+    </section>
+    ${!state.random ? loading('Shuffling the pantry…') : state.random.length === 0 ? '<p class="k-empty">The pantry is empty.</p>' : grid(state.random)}`;
 }
 
 function renderFavorites(): string {
@@ -578,6 +600,7 @@ function renderUnsafe(): void {
     : state.view === 'edit' ? (state.editor ? renderEditor(state.editor, (state.facets?.cuisines ?? []).map((c) => c.value), state.editId ? url({ r: state.editId }) : url({ view: 'ours' })) : loading())
     : state.view === 'taste' ? renderTaste(state.taste, state.tasteDraft, state.taste?.profile.updatedAt ?? null)
     : state.view === 'favorites' ? renderFavorites()
+    : state.view === 'random' ? renderRandom()
     : state.view === 'ai' ? renderAi()
     : renderToday();
 
@@ -673,6 +696,10 @@ function loadView(): void {
     });
   }
   if (state.view === 'favorites') void guard(async () => { state.favorites = (await recipesApi.list({ favorites: true })).items; });
+  if (state.view === 'random') {
+    state.random = null;
+    void guard(async () => { state.random = (await recipesApi.random(20)).items; });
+  }
   if (state.view === 'ai') {
     void guard(async () => {
       const [quota, history] = await Promise.all([recipesApi.quota(), recipesApi.history()]);
@@ -775,7 +802,7 @@ function attachGateHandlers(): void {
 
 function updateFavoriteEverywhere(id: string, on: boolean): void {
   const lists: Array<RecipeSummary[] | undefined> = [
-    state.daily?.items.map((i) => i.recipe), state.list?.items, state.answer?.items.map((i) => i.recipe),
+    state.daily?.items.map((i) => i.recipe), state.list?.items, state.random ?? undefined, state.answer?.items.map((i) => i.recipe),
     ...(state.history ?? []).map((h) => h.items.map((i) => i.recipe)),
   ];
   for (const list of lists) for (const r of list ?? []) if (r.id === id) r.favorite = on;
@@ -856,6 +883,11 @@ function attachFilterHandlers(): void {
       void refreshResults();
     }),
   );
+  document.getElementById('k-site')?.addEventListener('change', (e) => {
+    f.site = (e.target as HTMLSelectElement).value;
+    repaintFilters();
+    void refreshResults();
+  });
   document.getElementById('k-cuisine')?.addEventListener('change', (e) => {
     f.cuisine = (e.target as HTMLSelectElement).value;
     repaintFilters();
@@ -875,6 +907,12 @@ function attachFilterHandlers(): void {
 let searchTimer: number | undefined;
 
 function attachHandlers(): void {
+  document.getElementById('k-shuffle')?.addEventListener('click', () => {
+    state.random = null;
+    render();
+    window.scrollTo({ top: 0 });
+    void guard(async () => { state.random = (await recipesApi.random(20)).items; });
+  });
   document.querySelectorAll<HTMLAnchorElement>('[data-view]').forEach((a) =>
     a.addEventListener('click', (e) => {
       if (e.metaKey || e.ctrlKey) return;

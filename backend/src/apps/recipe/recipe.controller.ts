@@ -12,8 +12,28 @@ import { claimSlot, getQuota, releaseSlot } from './quota';
 import { fetchRecipeFromUrl } from './sources/jsonld';
 import { CUISINE_GROUPS, TasteProfileData } from './lib/taste';
 import { loadTaste, saveTaste, scoringContext } from './taste.service';
+import { DISLIKE_EXCLUDE } from './lib/dislike';
 
 // All routes run behind requirePermission('recipes'), so req.user is set.
+
+// "Where a recipe comes from", as a filter key: 'mealdb', 'own', 'ai', or
+// 'web:<host>' (host without www.) for imported pages. Computed in SQL from
+// source + sourceUrl, so new sites show up without any bookkeeping.
+const SITE_KEY_SQL = Prisma.sql`CASE WHEN source = 'web' AND "sourceUrl" IS NOT NULL
+  THEN 'web:' || lower(regexp_replace(substring("sourceUrl" from '^https?://([^/:?#]+)'), '^www\\.', ''))
+  ELSE source END`;
+
+async function idsForSite(site: string): Promise<string[]> {
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM "Recipe" WHERE ${SITE_KEY_SQL} = ${site}`;
+  return rows.map((r) => r.id);
+}
+
+export function siteLabel(key: string): string {
+  if (key === 'mealdb') return 'TheMealDB';
+  if (key === 'own') return 'Our own';
+  if (key === 'ai') return 'AI kitchen';
+  return key.replace(/^web:/, '');
+}
 
 const SUMMARY_SELECT = {
   id: true, title: true, image: true, cuisine: true, categories: true, difficulty: true,
@@ -54,6 +74,7 @@ const list = async (req: AuthRequest, res: Response) => {
 
   if (q.source === 'own') and.push({ source: 'own' });
   else if (q.includeAi !== '1' && q.favorites !== '1') and.push({ source: { not: 'ai' } });
+  if (typeof q.site === 'string' && q.site) and.push({ id: { in: await idsForSite(q.site.slice(0, 120)) } });
   const search = typeof q.search === 'string' ? q.search.trim().slice(0, 80) : '';
   if (search) {
     // Title, cuisine or any ingredient. Ingredients are JSON, which Prisma
@@ -119,8 +140,11 @@ const facets = async (_req: AuthRequest, res: Response) => {
     for (const c of r.categories) cat.set(c, (cat.get(c) ?? 0) + 1);
     if (r.cuisine) cui.set(r.cuisine, (cui.get(r.cuisine) ?? 0) + 1);
   }
+  const sites = await prisma.$queryRaw<Array<{ key: string; count: bigint }>>`
+    SELECT ${SITE_KEY_SQL} AS key, count(*) AS count FROM "Recipe" WHERE source <> 'ai' GROUP BY 1 ORDER BY 2 DESC`;
   return res.status(200).json({
     total: recipes.length,
+    sites: sites.filter((x) => x.key).map((x) => ({ value: x.key, label: siteLabel(x.key), count: Number(x.count) })),
     categories: CATEGORIES.map((c) => ({ value: c, count: cat.get(c) ?? 0 })).filter((c) => c.count > 0),
     cuisines: [...cui.entries()].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count),
   });
@@ -166,6 +190,31 @@ const daily = async (req: AuthRequest, res: Response) => {
     day,
     items: picks.map((p) => ({ tier: p.tier, recipe: byId.get(p.id) })).filter((p) => p.recipe),
   });
+};
+
+export const RANDOM_MAX = 40;
+
+/**
+ * GET /recipe/random?count=20&site=… — a fresh random handful from the
+ * catalog (no AI answers), skipping "Not for us" dishes and their twins.
+ */
+const random = async (req: AuthRequest, res: Response) => {
+  const count = Math.min(RANDOM_MAX, Math.max(1, int(req.query.count) ?? 20));
+  const site = typeof req.query.site === 'string' && req.query.site ? req.query.site.slice(0, 120) : null;
+  const rows = site
+    ? await prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM "Recipe" WHERE source <> 'ai' AND ${SITE_KEY_SQL} = ${site} ORDER BY random() LIMIT ${count * 3}`
+    : await prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM "Recipe" WHERE source <> 'ai' ORDER BY random() LIMIT ${count * 3}`;
+  const [ctx, pool] = await Promise.all([
+    scoringContext(),
+    prisma.recipe.findMany({ where: { id: { in: rows.map((r) => r.id) } }, select: { ...SUMMARY_SELECT, ingredients: true } }),
+  ]);
+  const byId = new Map(pool.map((r) => [r.id, r]));
+  const picked = rows
+    .map((r) => byId.get(r.id))
+    .filter((r): r is NonNullable<typeof r> => !!r && ctx.likeBad(r) < DISLIKE_EXCLUDE)
+    .slice(0, count)
+    .map(({ ingredients: _i, ...summary }) => summary);
+  return res.status(200).json({ items: await withFavorites(req.user!.id, picked) });
 };
 
 /** GET /recipe/:id — full recipe. */
@@ -342,4 +391,4 @@ const importUrl = async (req: AuthRequest, res: Response) => {
   }
 };
 
-export default { list, facets, getTaste, putTaste, daily, read, addFavorite, removeFavorite, addDislike, removeDislike, dislikes, aiQuota, aiHistory, aiSuggest, importUrl };
+export default { list, facets, random, getTaste, putTaste, daily, read, addFavorite, removeFavorite, addDislike, removeDislike, dislikes, aiQuota, aiHistory, aiSuggest, importUrl };

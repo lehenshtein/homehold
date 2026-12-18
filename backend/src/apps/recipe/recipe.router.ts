@@ -12,6 +12,7 @@ router.use(requirePermission('recipes'));
 // Literal paths MUST stay above '/:id' (same trap as note.router.ts).
 router.get('/', controller.list);
 router.get('/facets', controller.facets);
+router.get('/random', controller.random);
 router.get('/daily', controller.daily);
 router.get('/taste', controller.getTaste);
 router.get('/dislikes', controller.dislikes);

@@ -48,6 +48,8 @@ export interface Filters {
   maxMinutes: number | null;
   maxCalories: number | null;
   exotic: boolean;
+  /** source key: 'mealdb' | 'own' | 'web:<host>' (see facets.sites) */
+  site: string;
   sort: 'taste' | 'title' | 'quick' | 'light' | 'new';
 }
 
@@ -55,6 +57,7 @@ export interface Facets {
   total: number;
   categories: Array<{ value: string; count: number }>;
   cuisines: Array<{ value: string; count: number }>;
+  sites: Array<{ value: string; label: string; count: number }>;
 }
 
 export interface Quota {
@@ -88,6 +91,7 @@ function filterQuery(f: Partial<Filters> & { favorites?: boolean; own?: boolean;
   if (f.maxMinutes) p.set('maxMinutes', String(f.maxMinutes));
   if (f.maxCalories) p.set('maxCalories', String(f.maxCalories));
   if (f.exotic) p.set('exotic', '1');
+  if (f.site) p.set('site', f.site);
   if (f.favorites) p.set('favorites', '1');
   if (f.own) p.set('source', 'own');
   if (f.sort) p.set('sort', f.sort);
@@ -133,6 +137,7 @@ export const recipesApi = {
   list: (f: Partial<Filters> & { favorites?: boolean; own?: boolean; page?: number }) =>
     apiFetch<{ total: number; page: number; items: RecipeSummary[] }>(`/recipe?${filterQuery(f)}`),
   facets: () => apiFetch<Facets>('/recipe/facets'),
+  random: (count = 20) => apiFetch<{ items: RecipeSummary[] }>(`/recipe/random?count=${count}`),
   daily: () => apiFetch<{ day: string; items: Array<{ tier: Tier; recipe: RecipeSummary }> }>('/recipe/daily'),
   get: (id: string) => apiFetch<RecipeDetail>(`/recipe/${encodeURIComponent(id)}`),
   favorite: (id: string, on: boolean) =>

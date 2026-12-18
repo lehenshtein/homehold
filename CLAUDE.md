@@ -558,8 +558,11 @@ or update: `sh ai-bridge/install.sh`; logs: `journalctl -u homehold-ai-bridge`.
 ### API (`/recipe`, all behind `requirePermission('recipes')`)
 `GET /` (filters: `search` (title/cuisine/ingredients), `category` csv =
 ALL, `difficulty` csv, `cuisine`, `maxMinutes`, `maxCalories`,
-`minProtein`, `exotic=1`, `favorites=1`, `sort=title|quick|light|new`,
-`page`), `GET /facets`, `GET /daily`, `GET /ai/quota`, `GET /ai/history`,
+`minProtein`, `exotic=1`, `favorites=1`, `site` (source key: `mealdb`,
+`own`, or `web:<host>` without www — derived in SQL from `sourceUrl`, so new
+crawl sites appear on their own), `sort=title|quick|light|new`, `page`),
+`GET /facets` (+ `sites` with labels/counts), `GET /random?count=20[&site=]`
+(catalog only, "Not for us" twins skipped; the "Random" tab), `GET /daily`, `GET /ai/quota`, `GET /ai/history`,
 `POST /ai`, `POST /import` (admin), `GET /:id`, `POST|DELETE /:id/favorite`,
 `GET /dislikes`, `POST|DELETE /:id/dislike`.
 Literal routes stay above `/:id` (same trap as notes).
