@@ -13,6 +13,8 @@ export interface BridgeRequest {
   schema: object;
   model?: string;
   timeoutMs?: number;
+  /** allow the CLI's built-in WebSearch tool (search results only) */
+  webSearch?: boolean;
 }
 
 export interface BridgeResponse<T> {

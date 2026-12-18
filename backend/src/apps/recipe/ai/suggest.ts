@@ -8,12 +8,15 @@ import { DISLIKE_EXCLUDE, DislikedRef, describeSignature } from '../lib/dislike'
 
 interface SuggestOutput {
   message: string;
+  searchWeb?: boolean;
   picks: Array<{ id: string; reason: string }>;
 }
 
 export interface SuggestResult {
   message: string;
   items: Array<{ recipeId: string; reason: string; generated: boolean }>;
+  /** the model says the asked-for dish itself isn't in the pantry */
+  searchWeb: boolean;
 }
 
 export const MAX_PROMPT_LENGTH = 500;
@@ -56,12 +59,12 @@ export async function suggestRecipes(userId: string, request: string): Promise<S
   const tasteText = (describeTaste(taste, signals.titles) + ownText + describeDisliked(disliked)).trim();
   const { data } = await callBridge<SuggestOutput>({
     system: tasteText
-      ? `${SUGGEST_SYSTEM}\n\nThe household's taste (use it to rank and to shape new recipes, unless the request says otherwise; avoided ingredients are hard constraints):\n${tasteText}`
+      ? `${SUGGEST_SYSTEM}\n\nThe household's taste (use it to rank, unless the request says otherwise; avoided ingredients are hard constraints):\n${tasteText}`
       : SUGGEST_SYSTEM,
     prompt: suggestPrompt(request, catalog),
     schema: suggestSchema,
     model: process.env.AI_MODEL || 'sonnet',
-    timeoutMs: 180_000,
+    timeoutMs: 120_000,
   });
 
   const items: SuggestResult['items'] = [];
@@ -80,5 +83,5 @@ export async function suggestRecipes(userId: string, request: string): Promise<S
     }
   }
 
-  return { message: data.message || 'Here is what I found.', items };
+  return { message: data.message || 'Here is what I found.', items, searchWeb: data.searchWeb === true };
 }

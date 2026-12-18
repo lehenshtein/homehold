@@ -6,5 +6,6 @@ import NoteRoutes from './apps/note/note.router';
 import RecipeRoutes from './apps/recipe/recipe.router';
 import ChatRoutes from './apps/recipe/chat/chat.router';
 import SiteRoutes from './apps/recipe/sites.router';
+import ShoppingRoutes from './apps/recipe/shopping.router';
 
-export { AuthenticationRoutes, UserRoutes, NoteRoutes, RecipeRoutes, ChatRoutes, SiteRoutes };
+export { AuthenticationRoutes, UserRoutes, NoteRoutes, RecipeRoutes, ChatRoutes, SiteRoutes, ShoppingRoutes };

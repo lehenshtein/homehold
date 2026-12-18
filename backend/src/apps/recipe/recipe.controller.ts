@@ -13,6 +13,9 @@ import { fetchRecipeFromUrl } from './sources/jsonld';
 import { CUISINE_GROUPS, TasteProfileData } from './lib/taste';
 import { loadTaste, saveTaste, scoringContext } from './taste.service';
 import { DISLIKE_EXCLUDE } from './lib/dislike';
+import { searchWebForRequest, WEB_MAX, WEB_STALE_MS } from './ai/websearch';
+
+const webSearchEnabled = () => process.env.AI_WEB_SEARCH !== 'false';
 
 // All routes run behind requirePermission('recipes'), so req.user is set.
 
@@ -343,27 +346,31 @@ const aiQuota = async (req: AuthRequest, res: Response) => {
 /** GET /recipe/ai/history — the caller's recent AI answers, newest first. */
 const aiHistory = async (req: AuthRequest, res: Response) => {
   const requests = await prisma.aiRequest.findMany({
-    where: { userId: req.user!.id, status: 'done' },
+    where: { userId: req.user!.id, status: 'done', ...(req.params.id ? { id: req.params.id } : {}) },
     orderBy: { createdAt: 'desc' },
     take: 10,
   });
+  if (req.params.id && !requests.length) return res.status(404).json({ message: 'Not found' });
   const ids = [...new Set(requests.flatMap((r) => r.recipeIds))];
   const recipes = await prisma.recipe.findMany({ where: { id: { in: ids } }, select: SUMMARY_SELECT });
   const byId = new Map((await withFavorites(req.user!.id, recipes)).map((r) => [r.id, r]));
-  return res.status(200).json(
-    requests.map((r) => {
+  const out = requests.map((r) => {
       const meta = r.message ? (JSON.parse(r.message) as { message: string; reasons: Record<string, string> }) : null;
+      const stale = r.webStatus === 'searching' && Date.now() - r.createdAt.getTime() > WEB_STALE_MS;
       return {
         id: r.id,
         prompt: r.prompt,
         createdAt: r.createdAt,
+        webStatus: stale ? 'failed' : r.webStatus,
+        webNote: stale ? 'The web search was interrupted.' : r.webNote,
         message: meta?.message ?? '',
         items: r.recipeIds
           .map((id) => ({ recipe: byId.get(id), reason: meta?.reasons[id] ?? '' }))
           .filter((x) => x.recipe),
       };
-    }),
-  );
+    });
+  // GET /recipe/ai/:id — one answer (polled while its web search runs)
+  return res.status(200).json(req.params.id ? out[0] : out);
 };
 
 /** POST /recipe/ai { prompt } — limited per user per day (quota.ts). */
@@ -391,11 +398,19 @@ const aiSuggest = async (req: AuthRequest, res: Response) => {
         message: JSON.stringify({ message: result.message, reasons }),
       },
     });
+    // Fewer than 3 catalog matches, or the dish itself is missing: look for real recipes online, in the background.
+    const webStatus = (result.items.length < WEB_MAX || result.searchWeb) && webSearchEnabled() ? 'searching' : null;
+    if (webStatus) {
+      await prisma.aiRequest.update({ where: { id: requestId }, data: { webStatus } });
+      void searchWebForRequest(requestId, req.user!.id, prompt, result.items.map((i) => i.recipeId));
+    }
     const recipes = await prisma.recipe.findMany({ where: { id: { in: result.items.map((i) => i.recipeId) } }, select: SUMMARY_SELECT });
     const byId = new Map((await withFavorites(req.user!.id, recipes)).map((r) => [r.id, r]));
     return res.status(200).json({
       id: requestId,
       prompt,
+      webStatus,
+      webNote: null,
       message: result.message,
       items: result.items.map((i) => ({ recipe: byId.get(i.recipeId), reason: i.reason, generated: i.generated })).filter((x) => x.recipe),
       quota: await getQuota(req.user!.id),

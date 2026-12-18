@@ -905,3 +905,56 @@ body.kitchen {
 .k-site-check { justify-self: start; cursor: pointer; }
 .k-editor .k-site-check input, .k-site-maps input[type='checkbox'] { width: auto; padding: 0; margin: 0; accent-color: var(--k-accent); }
 .k-site-form textarea { min-height: 0; }
+
+/* ---------- Ask AI: web search status ---------- */
+.k-thinking.small { padding: 1.4rem 0 0.4rem; }
+.k-web-note { text-align: center; margin-top: 1rem; }
+
+/* ---------- Shopping: add from a recipe ---------- */
+.k-shop-addbox { margin-top: 1.4rem; }
+.k-shop-add { border: 1px solid var(--k-line); border-radius: var(--k-radius); padding: 0.9rem 1rem; display: grid; gap: 0.55rem; background: var(--k-surface); }
+.k-shop-add-title { margin: 0 0 0.2rem; font-size: 0.92rem; }
+.k-shop-choice { display: flex; align-items: center; gap: 0.55rem; font-size: 0.92rem; cursor: pointer; flex-wrap: wrap; }
+.k-shop-choice small { color: var(--k-soft); }
+.k-shop-choice input[type='radio'], .k-shop-item input[type='checkbox'] { accent-color: var(--k-accent); width: 1.05rem; height: 1.05rem; margin: 0; flex: none; }
+.k-shop-choice input[name='name'], .k-shop-add-item input {
+  font: inherit; font-size: 0.9rem; color: var(--k-ink); background: var(--k-bg);
+  border: 1px solid var(--k-line); border-radius: 999px; padding: 0.4rem 0.85rem; flex: 1; min-width: 10rem;
+}
+.k-shop-add-actions { display: flex; gap: 1rem; align-items: center; margin-top: 0.3rem; }
+.k-shop-note { font-size: 0.9rem; margin: 0.7rem 0 0; }
+.k-button.small { padding: 0.5rem 1rem; font-size: 0.72rem; }
+
+/* ---------- Shopping page ---------- */
+.k-shop-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1rem; max-width: 960px; margin: 0 auto 2rem; }
+.k-shop-card { display: block; border: 1px solid var(--k-line); border-radius: var(--k-radius); padding: 1rem 1.2rem; background: var(--k-surface); color: inherit; text-decoration: none; transition: border-color 0.2s; }
+.k-shop-card:hover { border-color: var(--k-ink); }
+.k-shop-card.done { opacity: 0.65; }
+.k-shop-card h3 { margin: 0 0 0.4rem; font-family: var(--k-serif); font-weight: 500; font-size: 1.35rem; }
+.k-shop-card .k-fineprint { margin: 0.2rem 0 0; }
+.k-shop { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 2.5rem; max-width: 1040px; margin: 0 auto; }
+@media (max-width: 760px) { .k-shop { grid-template-columns: 1fr; gap: 1.5rem; } }
+.k-shop .k-section-title { text-align: left; margin-top: 0; }
+.k-shop ul { list-style: none; padding: 0; margin: 0; }
+.k-shop-recipes li { display: flex; align-items: center; gap: 0.7rem; padding: 0.6rem 0; border-bottom: 1px solid var(--k-line); }
+.k-shop-recipes li > a { flex: 1; min-width: 0; color: inherit; }
+.k-stepper.small { gap: 0.4rem; font-size: 0.8rem; flex: none; }
+.k-stepper.small button { width: 1.7rem; height: 1.7rem; }
+.k-shop-item { display: grid; grid-template-columns: 1fr auto; grid-template-areas: 'main x' 'for x'; column-gap: 0.6rem; padding: 0.55rem 0; border-bottom: 1px solid var(--k-line); }
+.k-shop-item label { grid-area: main; display: flex; align-items: baseline; gap: 0.6rem; cursor: pointer; min-width: 0; }
+.k-shop-item input[type='checkbox'] { align-self: center; }
+.k-shop-amt { flex: none; min-width: 4.2rem; font-variant-numeric: tabular-nums; color: var(--k-accent); font-weight: 500; }
+.k-shop-name { min-width: 0; overflow-wrap: anywhere; }
+.k-shop-name small { color: var(--k-soft); }
+.k-shop-for { grid-area: for; font-size: 0.75rem; color: var(--k-soft); padding-left: 1.65rem; }
+.k-shop-item.checked .k-shop-amt, .k-shop-item.checked .k-shop-name { text-decoration: line-through; color: var(--k-soft); }
+.k-shop-x { grid-area: x; align-self: center; border: 0; background: transparent; color: var(--k-soft); font-size: 1.2rem; line-height: 1; cursor: pointer; padding: 0.2rem 0.4rem; border-radius: 50%; }
+.k-shop-x:hover { color: var(--k-ink); background: var(--k-line); }
+.k-shop-add-item { display: flex; gap: 0.6rem; margin: 1rem 0; }
+.k-shop-removed li { font-size: 0.85rem; color: var(--k-soft); padding: 0.25rem 0; }
+.k-shop-actions { display: flex; flex-wrap: wrap; gap: 1rem 1.4rem; align-items: center; justify-content: center; max-width: 1040px; margin: 2.2rem auto 0; padding-top: 1.4rem; border-top: 1px solid var(--k-line); }
+.k-link.danger { color: #b3412e; }
+.k-shop-link { max-width: 640px; margin: 1.2rem auto 0; }
+.k-shop-link p { margin: 0.3rem 0; }
+.k-shop-actions + .k-shop-note { text-align: center; }
+.k-shop-for { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }

@@ -32,15 +32,22 @@ model User {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  notes           Note[]
-  noteShares      NoteShare[]
-  recipeFavorites RecipeFavorite[]
-  recipeDislikes  RecipeDislike[]
-  chatThreads     ChatThread[]
-  aiRequests      AiRequest[]
-  savedFilters    SavedFilter[]
+  notes            Note[]
+  noteShares       NoteShare[]
+  recipeFavorites  RecipeFavorite[]
+  recipeDislikes   RecipeDislike[]
+  chatThreads      ChatThread[]
+  aiRequests       AiRequest[]
+  savedFilters     SavedFilter[]
+  shoppingLists    ShoppingList[]
+  // Telegram chat linked via the bot ("/start link-<code>"); shopping lists
+  // are sent there. The code is one-time and cleared once used.
+  // (no @unique on purpose: adding one makes the container's plain
+  // `db push` stop at a data-loss prompt; the code keeps them unique)
+  telegramChatId   String?
+  telegramLinkCode String?
   // Kitchen: source keys ('mealdb', 'web:<host>', …) starred in the filters
-  pinnedSites     String[]         @default([])
+  pinnedSites      String[]         @default([])
 }
 
 enum NoteType {
@@ -165,6 +172,7 @@ model Recipe {
   favorites  RecipeFavorite[]
   dislikes   RecipeDislike[]
   dailyPicks DailyPick[]
+  shopping   ShoppingListRecipe[]
 
   @@unique([source, sourceId])
   @@index([difficulty])
@@ -231,6 +239,10 @@ model AiRequest {
   // Recipe ids shown for this request (picked from catalog + generated)
   recipeIds String[] @default([])
   message   String?
+  // Web search for real recipe pages when the catalog has too few matches:
+  // null (not needed) | searching | done | failed. Runs in the background.
+  webStatus String?
+  webNote   String?
   createdAt DateTime @default(now())
 
   @@unique([userId, day, slot])
@@ -317,4 +329,55 @@ model SavedFilter {
   createdAt DateTime @default(now())
 
   @@index([userId])
+}
+
+// Kitchen shopping lists: recipes × servings → merged ingredient list.
+// Items are materialised (so ticks and removals stick); adding, removing or
+// re-portioning a recipe re-merges them (lib/shopping.ts) keeping each
+// item's checked/removed state by its merge key. household = the creator
+// had 'kitchen-ai': such lists are shared with the other household account.
+model ShoppingList {
+  id        String               @id @default(uuid())
+  userId    String
+  user      User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  household Boolean              @default(false)
+  status    String               @default("active") // active | done
+  doneAt    DateTime?
+  createdAt DateTime             @default(now())
+  updatedAt DateTime             @updatedAt
+  recipes   ShoppingListRecipe[]
+  items     ShoppingItem[]
+
+  @@index([userId])
+}
+
+model ShoppingListRecipe {
+  id        String       @id @default(uuid())
+  listId    String
+  list      ShoppingList @relation(fields: [listId], references: [id], onDelete: Cascade)
+  recipeId  String
+  recipe    Recipe       @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  servings  Int
+  createdAt DateTime     @default(now())
+
+  @@unique([listId, recipeId])
+}
+
+model ShoppingItem {
+  id       String       @id @default(uuid())
+  listId   String
+  list     ShoppingList @relation(fields: [listId], references: [id], onDelete: Cascade)
+  key      String // merge key (name|unit family); custom items: "custom:<uuid>"
+  name     String
+  quantity Float?
+  unit     String?
+  note     String?
+  recipes  String[]     @default([]) // titles of the recipes that need it
+  checked  Boolean      @default(false)
+  removed  Boolean      @default(false) // hidden; stays hidden after re-merges
+  custom   Boolean      @default(false)
+  position Int          @default(0)
+
+  @@unique([listId, key])
 }

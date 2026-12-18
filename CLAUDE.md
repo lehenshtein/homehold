@@ -581,9 +581,36 @@ link's filters win. Per account: `User.pinnedSites` (starred sources, shown
 as chips in the Source group; `PUT /recipe/prefs/pins`) and `SavedFilter`
 (name + query string; `GET /recipe/prefs`, `POST|DELETE /recipe/saved-filters`).
 
-### Ask AI never writes recipes (2026-12-18)
+### Ask AI never writes recipes; it may search the web (2026-12-18)
 Owner's call: picks come only from the catalog; the schema has no
-`newRecipes`, fewer (even zero) picks are returned with an honest message.
+`newRecipes`. When fewer than 3 fit, or the model sets `searchWeb` (the
+dish asked for isn't in the pantry), `ai/websearch.ts` runs in the
+background: a bridge call with `webSearch: true` (the CLI's WebSearch tool
+only) returns page URLs; the backend reads each page itself (`safeFetch` +
+`parseRecipeHtml`) and keeps only complete English schema.org recipes
+(max 3), saved as `source: 'web'` — an existing one is reused untouched.
+`AiRequest.webStatus` searching|done|failed (+ `webNote`); the page polls
+`GET /recipe/ai/:id`. Found recipes go first. `AI_WEB_SEARCH=false` turns
+it off. The bridge (`ai-bridge/bridge.mjs`, host service) must be the
+version that understands `webSearch` — reinstall with `sh ai-bridge/install.sh`.
+
+### Shopping lists (added 2026-12-18)
+`/recipes?view=shopping[&id=]`, API `/shopping` behind `recipes`. A recipe
+page has "Add N servings to a shopping list" (new or existing list; adding
+the same recipe again adds servings). `lib/shopping.ts` (pure, no AI)
+scales and merges ingredients: same normalised name + unit family (g/kg,
+ml/l; others exact), countables rounded up to whole, spoons/cups to halves.
+Items are rows (`ShoppingItem`, merge `key`): ticks (`checked`) and removals
+(`removed`, hidden, restorable) survive re-merges after servings/recipe
+changes; hand-added items are `custom`. Lists made by a `kitchen-ai` account
+are `household` and visible to the other `kitchen-ai` account; others see
+only their own. Done/reopen, delete. Telegram: each account links its own
+chat once via `t.me/<bot>?start=link-<code>` (`GET /shopping/telegram`; bot
+handles `/start link-…` / `/link …` without subscribing to the daily post);
+`POST /shopping/:id/telegram` sends to the clicker's chat only (409
+`needLink` otherwise). `User.telegramChatId/telegramLinkCode` deliberately
+have no `@unique` (would make the container's `db push` stop at a
+data-loss prompt).
 
 ### API (`/recipe`, all behind `requirePermission('recipes')`)
 `GET /` (filters: `search` (title/cuisine/ingredients), `category` csv =

@@ -3,7 +3,7 @@ import cors from 'cors';
 import { addUserToRequest } from './middleware/Authentication';
 import { uploadDir } from './apps/recipe/own.controller';
 import { recipesPreview } from './apps/recipe/og';
-import { AuthenticationRoutes, UserRoutes, NoteRoutes, RecipeRoutes, ChatRoutes, SiteRoutes } from './routes';
+import { AuthenticationRoutes, UserRoutes, NoteRoutes, RecipeRoutes, ChatRoutes, SiteRoutes, ShoppingRoutes } from './routes';
 
 // The Express app without listen() or background jobs, so the test suite
 // can drive it in-process with supertest. server.ts starts it for real.
@@ -25,6 +25,7 @@ export function createApp() {
   // Kitchen AI chat: 'recipes' + 'kitchen-ai' permissions (apps/recipe/chat/)
   app.use('/chat', ChatRoutes);
   app.use('/recipe-sites', SiteRoutes);
+  app.use('/shopping', ShoppingRoutes);
 
   // Link-preview page for /recipes, public; only preview bots are routed
   // here by frontend/nginx.conf. See apps/recipe/og.ts.

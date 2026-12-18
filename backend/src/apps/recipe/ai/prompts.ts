@@ -7,6 +7,10 @@ export const suggestSchema = {
   type: 'object',
   properties: {
     message: { type: 'string', description: 'One or two warm sentences addressed to the user about the selection.' },
+    searchWeb: {
+      type: 'boolean',
+      description: 'true when the pantry has no recipe that really is what they asked for (e.g. a specific dish that is missing and only near-substitutes exist); the site then looks for real recipes online.',
+    },
     picks: {
       type: 'array',
       maxItems: 6,
@@ -18,7 +22,7 @@ export const suggestSchema = {
       },
     },
   },
-  required: ['message', 'picks'],
+  required: ['message', 'picks', 'searchWeb'],
   additionalProperties: false,
 };
 
@@ -30,7 +34,9 @@ Rules:
 - Pick ONLY from the catalog. Return them in "picks" by exact id, best first, up to 6.
 - Never write, invent or adapt recipes. If fewer recipes fit, return fewer (even none) and
   say so plainly in "message" (e.g. that nothing in the pantry matches the request);
-  you may suggest pasting a recipe link into the Kitchen chat to add one.
+  Set "searchWeb" to true whenever the exact thing they asked for is not in the catalog (even if you
+  return near-substitutes): the site will then look for real recipes online by itself, so don't tell
+  them to go and search or paste links.
 - "reason" is one short sentence on why it fits the request.
 - Respect dietary constraints, allergies, available time and equipment the user mentions.
 - Never invent catalog ids.

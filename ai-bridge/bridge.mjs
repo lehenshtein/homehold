@@ -5,13 +5,16 @@
 // homehold-backend; there is no TCP port. Zero npm dependencies.
 //
 // Protocol: POST /v1/complete
-//   { prompt, system?, schema, model?, timeoutMs? }
+//   { prompt, system?, schema, model?, timeoutMs?, webSearch? }
 //   -> 200 { ok: true, data, costUsd, durationMs }
 //   -> 4xx/5xx { ok: false, error }
 //
-// Each request is one isolated, tool-less `claude -p` run in an empty
-// working directory with a custom system prompt: no file access, no MCP,
-// no session saved. Output is validated by --json-schema.
+// Each request is one isolated `claude -p` run in an empty working
+// directory with a custom system prompt: no file access, no MCP, no session
+// saved. Output is validated by --json-schema. Tool-less, except that
+// webSearch: true allows the built-in WebSearch tool (search results only,
+// no page fetching, no shell or files) — Ask AI uses it to find real recipe
+// pages, which the backend then reads itself.
 
 import http from 'node:http';
 import fs from 'node:fs';
@@ -42,14 +45,15 @@ function release() {
   else running--;
 }
 
-function runClaude({ prompt, system, schema, model, timeoutMs }) {
+function runClaude({ prompt, system, schema, model, timeoutMs, webSearch }) {
   return new Promise((resolve, reject) => {
     const args = [
       '-p',
       '--output-format', 'json',
       '--json-schema', JSON.stringify(schema),
       '--model', ALLOWED_MODELS.has(model) ? model : 'sonnet',
-      '--tools', '',
+      '--tools', webSearch === true ? 'WebSearch' : '',
+      ...(webSearch === true ? ['--allowedTools', 'WebSearch'] : []),
       '--no-session-persistence',
       '--strict-mcp-config',
       '--disable-slash-commands',

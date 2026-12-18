@@ -16,6 +16,7 @@ export async function resetData() {
     prisma.recipeDislike.deleteMany(),
     prisma.chatThread.deleteMany(),
     prisma.savedFilter.deleteMany(),
+    prisma.shoppingList.deleteMany(),
     prisma.crawlSite.deleteMany(),
     prisma.dailyPick.deleteMany(),
     prisma.recipe.deleteMany(),

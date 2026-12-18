@@ -34,7 +34,7 @@ export async function startFakeTelegram(
 }
 
 /** Fake AI bridge on a temp unix socket, same protocol as ai-bridge/. */
-export async function startFakeBridge(handler: (req: { prompt: string; system?: string; schema: object; model?: string }) => Promise<unknown> | unknown) {
+export async function startFakeBridge(handler: (req: { prompt: string; system?: string; schema: object; model?: string; webSearch?: boolean }) => Promise<unknown> | unknown) {
   const socketPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hh-bridge-')), 'bridge.sock');
   const requests: Array<{ prompt: string; model?: string }> = [];
   const server = http.createServer((req, res) => {

@@ -14,6 +14,7 @@ import { newEditor, renderEditor, wireEditor, type EditorState } from '../recipe
 import { renderTaste, wireTaste } from '../recipes/taste-view';
 import { chatPageChanged, mountChat, unmountChat } from '../recipes/chat';
 import { mountSites, unmountSites } from '../recipes/sites';
+import { mountAddToList, mountShopping, unmountShopping } from '../recipes/shopping';
 import type { KitchenPrefs, TasteProfile, TasteResponse } from '../recipes/api';
 
 // homehold.website/recipes — one page, several views, URL-addressable via
@@ -22,8 +23,8 @@ import type { KitchenPrefs, TasteProfile, TasteResponse } from '../recipes/api';
 // rule: anything typed into (search, AI prompt) is never re-rendered while
 // focused — only its result containers are (setHtml).
 
-type View = 'today' | 'browse' | 'random' | 'ours' | 'edit' | 'favorites' | 'taste' | 'ai' | 'sites';
-const VIEWS: View[] = ['today', 'browse', 'random', 'ours', 'edit', 'favorites', 'taste', 'ai', 'sites'];
+type View = 'today' | 'browse' | 'random' | 'ours' | 'edit' | 'favorites' | 'taste' | 'ai' | 'sites' | 'shopping';
+const VIEWS: View[] = ['today', 'browse', 'random', 'ours', 'edit', 'favorites', 'taste', 'ai', 'sites', 'shopping'];
 
 interface State {
   checking: boolean;
@@ -225,6 +226,7 @@ function renderHeader(): string {
         ${tab('random', 'Random')}
         ${tab('ours', 'Ours')}
         ${tab('favorites', 'Favourites')}
+        ${tab('shopping', 'Shopping')}
         ${tab('taste', 'Our taste')}
         ${tab('ai', 'Ask AI', left)}
         ${state.user?.permissions.includes('kitchen-ai') ? tab('sites', 'Sites') : ''}
@@ -462,12 +464,38 @@ function renderFavorites(): string {
 }
 
 function renderAnswer(a: AiAnswer, latest: boolean): string {
+  const web = a.webStatus === 'searching'
+    ? '<div class="k-thinking small"><span></span><span></span><span></span><p>Too few in the pantry. Looking for real recipes online…</p></div>'
+    : a.webNote ? `<p class="k-fineprint k-web-note">${escapeHtml(a.webNote)}</p>` : '';
   return `
     <section class="k-answer${latest ? ' latest' : ''}">
       <p class="k-ask-quote">“${escapeHtml(a.prompt)}”</p>
       ${a.message ? `<p class="k-ask-message">${escapeHtml(a.message)}</p>` : ''}
-      <div class="k-grid k-grid-3">${a.items.map((i) => card(i.recipe, { reason: i.reason })).join('')}</div>
+      ${a.items.length ? `<div class="k-grid k-grid-3">${a.items.map((i) => card(i.recipe, { reason: i.reason })).join('')}</div>` : ''}
+      ${web}
     </section>`;
+}
+
+let webPoll: number | undefined;
+/** While an answer's web search runs, refresh it every few seconds. */
+function pollWebSearch(): void {
+  window.clearTimeout(webPoll);
+  const a = state.answer;
+  if (!a || a.webStatus !== 'searching') return;
+  webPoll = window.setTimeout(async () => {
+    try {
+      const fresh = await recipesApi.answer(a.id);
+      if (state.answer?.id !== a.id) return;
+      state.answer = { ...fresh, quota: a.quota };
+      if (state.view === 'ai' && !state.recipeId) {
+        setHtml('k-ai-result', renderAiResult());
+        attachCardHandlers();
+      }
+    } catch {
+      /* try again */
+    }
+    pollWebSearch();
+  }, 3000);
 }
 
 function renderAiResult(): string {
@@ -556,6 +584,7 @@ function renderDetail(): string {
             </div>
           </div>
           <ul id="k-ing-list" class="k-ing-list">${renderIngredients(r)}</ul>
+          <div id="k-shop-addbox" class="k-shop-addbox"></div>
         </section>
         <section class="k-method">
           <h2>Method</h2>
@@ -707,6 +736,7 @@ function renderUnsafe(): void {
     : state.view === 'favorites' ? renderFavorites()
     : state.view === 'random' ? renderRandom()
     : state.view === 'ai' ? renderAi()
+    : state.view === 'shopping' ? '<div id="k-shop-root"></div>'
     : state.view === 'sites' ? (state.user?.permissions.includes('kitchen-ai') ? '<div id="k-sites-root"></div>' : '<p class="k-empty">The Sites page is only for the household.</p>')
     : renderToday();
 
@@ -728,6 +758,11 @@ function renderUnsafe(): void {
       },
     });
   } else unmountSites();
+  const shopRoot = document.getElementById('k-shop-root');
+  if (shopRoot && !state.recipeId) mountShopping(shopRoot, state.editId, navigate);
+  else unmountShopping();
+  const addBox = document.getElementById('k-shop-addbox');
+  if (addBox && state.detail) mountAddToList(addBox, { id: state.detail.id, title: state.detail.title }, () => state.servings, navigate);
   chatPageChanged();
 }
 
@@ -1215,6 +1250,7 @@ function attachHandlers(): void {
       document.querySelectorAll<HTMLButtonElement>('[data-serv]').forEach((x) => {
         x.disabled = Number(x.dataset.serv) < 0 ? state.servings <= 1 : state.servings >= 24;
       });
+      (document.getElementById('k-shop-addbox') as (HTMLElement & { repaint?: () => void }) | null)?.repaint?.();
     }),
   );
   document.getElementById('k-ing-list')?.addEventListener('change', (e) => {
@@ -1247,6 +1283,7 @@ function attachHandlers(): void {
       try {
         const answer = await recipesApi.ask(prompt);
         state.answer = answer;
+        pollWebSearch();
         state.aiPrefill = '';
         if (answer.quota) state.quota = answer.quota;
         state.history = await recipesApi.history().catch(() => state.history);

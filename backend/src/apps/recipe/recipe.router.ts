@@ -23,6 +23,7 @@ router.get('/dislikes', controller.dislikes);
 router.put('/taste', controller.putTaste);
 router.get('/ai/quota', controller.aiQuota);
 router.get('/ai/history', controller.aiHistory);
+router.get('/ai/:id', controller.aiHistory);
 router.post('/ai', controller.aiSuggest);
 router.post('/import', requireAdmin, controller.importUrl);
 // Our own recipes + photo upload (raw image body, browser-resized).

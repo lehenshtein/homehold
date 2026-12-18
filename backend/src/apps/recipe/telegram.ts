@@ -100,6 +100,22 @@ export async function handleUpdate(update: Update): Promise<void> {
   const chatId = String(msg.chat.id);
   const command = msg.text.trim().split(/\s|@/)[0].toLowerCase();
 
+  // Account link for shopping lists: the site shows t.me/<bot>?start=link-<code>
+  const arg = msg.text.trim().split(/\s+/)[1] ?? '';
+  if ((command === '/start' && arg.startsWith('link-')) || command === '/link') {
+    const code = arg.replace(/^link-/, '');
+    const user = code ? await prisma.user.findFirst({ where: { telegramLinkCode: code } }) : null;
+    if (!user) {
+      await tg('sendMessage', { chat_id: chatId, text: 'That link code is not valid any more. Open the Shopping page on the site and tap “Connect Telegram” again.' });
+      return;
+    }
+    // one chat ↔ one account: unlink it from anyone else first
+    await prisma.user.updateMany({ where: { telegramChatId: chatId, NOT: { id: user.id } }, data: { telegramChatId: null } });
+    await prisma.user.update({ where: { id: user.id }, data: { telegramChatId: chatId, telegramLinkCode: null } });
+    await tg('sendMessage', { chat_id: chatId, text: `Linked to ${user.username} on Homehold. Shopping lists you send from the site will arrive here.` });
+    return;
+  }
+
   if (command === '/start') {
     await prisma.telegramSubscriber.upsert({
       where: { chatId },

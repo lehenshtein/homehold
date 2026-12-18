@@ -89,6 +89,9 @@ export interface AiAnswer {
   prompt: string;
   message: string;
   items: AiItem[];
+  /** catalog had too few matches: real recipes are being looked up online */
+  webStatus?: 'searching' | 'done' | 'failed' | null;
+  webNote?: string | null;
   createdAt?: string;
   quota?: Quota;
 }
@@ -164,6 +167,7 @@ export const recipesApi = {
     }),
   quota: () => apiFetch<Quota>('/recipe/ai/quota'),
   history: () => apiFetch<AiAnswer[]>('/recipe/ai/history'),
+  answer: (id: string) => apiFetch<AiAnswer>(`/recipe/ai/${encodeURIComponent(id)}`),
   ask: (prompt: string) => apiFetch<AiAnswer>('/recipe/ai', { method: 'POST', body: JSON.stringify({ prompt }) }),
   similar: (id: string) => apiFetch<RecipeSummary[]>(`/recipe/${encodeURIComponent(id)}/similar`),
   taste: () => apiFetch<TasteResponse>('/recipe/taste'),
