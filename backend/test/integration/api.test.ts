@@ -114,17 +114,14 @@ describeDb('recipes API', () => {
     await request(app).get('/recipe/daily?day=2999-01-01').set('authorization', cook).expect(400);
   });
 
-  it('AI: 3 per day, enforced on the backend, invented ids dropped, new recipes saved', async () => {
+  it('AI: 3 per day, enforced on the backend, invented ids dropped, made-up recipes never saved', async () => {
     const res = await request(app).post('/recipe/ai').set('authorization', cook).send({ prompt: 'something warm' }).expect(200);
-    expect(res.body.items.map((i: { recipe: { id: string }; generated: boolean }) => i.generated)).toEqual([false, true]);
+    expect(res.body.items.map((i: { recipe: { id: string }; generated: boolean }) => i.generated)).toEqual([false]);
     expect(res.body.items[0].recipe.id).toBe(pickId);
     expect(res.body.quota).toMatchObject({ limit: 3, used: 1, remaining: 2 });
 
-    const generated = await prisma.recipe.findFirst({ where: { source: 'ai' } });
-    expect(generated).toMatchObject({ title: 'Miso Butter Mushrooms', calories: 210, difficulty: 'easy' });
-    expect(generated!.categories).not.toContain('not-a-category');
-    // AI answers are personal: hidden from the shared catalog list
-    expect((await request(app).get('/recipe?search=miso').set('authorization', cook)).body.items).toEqual([]);
+    // only real catalog recipes: a recipe the model wrote anyway is ignored
+    expect(await prisma.recipe.count({ where: { source: 'ai' } })).toBe(0);
 
     await request(app).post('/recipe/ai').set('authorization', cook).send({ prompt: 'again' }).expect(200);
     await request(app).post('/recipe/ai').set('authorization', cook).send({ prompt: 'and again' }).expect(200);

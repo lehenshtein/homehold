@@ -1,34 +1,14 @@
-import { randomUUID } from 'crypto';
 import prisma from '../../../library/prisma';
-import { upsertRecipe } from '../importer';
-import { finalizeRecipe } from '../lib/normalize';
-import { CATEGORIES, Difficulty, Ingredient } from '../lib/types';
 import { callBridge } from './bridge';
 import { SUGGEST_SYSTEM, suggestPrompt, suggestSchema } from './prompts';
 import { describeTaste } from '../lib/taste';
 import { scoringContext } from '../taste.service';
 import { DISLIKE_EXCLUDE, DislikedRef, describeSignature } from '../lib/dislike';
 
-interface GeneratedRecipe {
-  title: string;
-  cuisine: string | null;
-  categories: string[];
-  servings: number;
-  prepMinutes: number;
-  cookMinutes: number;
-  difficulty: Difficulty;
-  caloriesPerServing: number;
-  proteinGrams: number;
-  fatGrams: number;
-  carbsGrams: number;
-  ingredients: Ingredient[];
-  steps: string[];
-}
 
 interface SuggestOutput {
   message: string;
   picks: Array<{ id: string; reason: string }>;
-  newRecipes: Array<{ reason: string; recipe: GeneratedRecipe }>;
 }
 
 export interface SuggestResult {
@@ -98,38 +78,6 @@ export async function suggestRecipes(userId: string, request: string): Promise<S
       seen.add(p.id);
       items.push({ recipeId: p.id, reason: p.reason, generated: false });
     }
-  }
-
-  for (const { reason, recipe } of (data.newRecipes ?? []).slice(0, 3)) {
-    if (!recipe?.title || !recipe.ingredients?.length || !recipe.steps?.length) continue;
-    const normalized = finalizeRecipe({
-      source: 'ai',
-      sourceId: randomUUID(),
-      sourceUrl: null,
-      title: recipe.title,
-      image: null,
-      cuisine: recipe.cuisine,
-      sourceCategories: recipe.categories.filter((c) => (CATEGORIES as readonly string[]).includes(c)),
-      servings: recipe.servings,
-      prepMinutes: recipe.prepMinutes,
-      cookMinutes: recipe.cookMinutes,
-      difficulty: recipe.difficulty,
-      calories: recipe.caloriesPerServing,
-      protein: recipe.proteinGrams,
-      fat: recipe.fatGrams,
-      carbs: recipe.carbsGrams,
-      ingredients: recipe.ingredients.map((i) => ({
-        name: String(i.name ?? '').trim(),
-        quantity: typeof i.quantity === 'number' && i.quantity > 0 ? i.quantity : null,
-        quantityMax: null,
-        unit: i.unit || null,
-        note: i.note || null,
-      })),
-      steps: recipe.steps,
-    });
-    const { recipe: saved } = await upsertRecipe(normalized, userId);
-    await prisma.recipe.update({ where: { id: saved.id }, data: { enrichedAt: new Date() } });
-    items.push({ recipeId: saved.id, reason, generated: true });
   }
 
   return { message: data.message || 'Here is what I found.', items };
