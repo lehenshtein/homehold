@@ -3,6 +3,7 @@ import { upsertRecipe } from '../importer';
 import { NormalizedRecipe } from '../lib/types';
 import { politeFetch } from './http';
 import { parseRecipeHtml } from './jsonld';
+import { assertPublicUrl } from '../chat/net';
 
 // Curated recipe sites crawled through their sitemaps, reading only the
 // schema.org Recipe data (same parser as single-URL import).
@@ -27,9 +28,11 @@ export interface SiteConfig {
   scope: 'all' | 'slavic';
   defaultCuisine?: string;
   urlFilter?: (url: string) => boolean;
+  /** added from the Kitchen "Sites" page (CrawlSite table), not built in */
+  custom?: boolean;
 }
 
-const notListing = (url: string) => !/\/(category|tag|page|author|cuisine|recipes?-index|about|contact|shop|privacy)[/-]/i.test(new URL(url).pathname);
+export const notListing = (url: string) => !/\/(category|tag|page|author|cuisine|recipes?-index|about|contact|shop|privacy)[/-]/i.test(new URL(url).pathname);
 
 export const SITES: SiteConfig[] = [
   { id: 'polonist', sitemaps: ['https://www.polonist.com/recipe-sitemap1.xml'], scope: 'all', defaultCuisine: 'Polish' },
@@ -44,6 +47,23 @@ export const SITES: SiteConfig[] = [
 { id: 'olgainthekitchen', sitemaps: ['https://www.olgainthekitchen.com/post-sitemap.xml'], scope: 'slavic', urlFilter: notListing },
   { id: 'recipesfromeurope', sitemaps: ['https://www.recipesfromeurope.com/post-sitemap.xml'], scope: 'slavic', urlFilter: notListing },
 ];
+
+export function siteFromRow(row: { id: string; sitemaps: string[]; scope: string; defaultCuisine: string | null; skipListings: boolean }): SiteConfig {
+  return {
+    id: row.id,
+    sitemaps: row.sitemaps,
+    scope: row.scope === 'slavic' ? 'slavic' : 'all',
+    defaultCuisine: row.defaultCuisine ?? undefined,
+    urlFilter: row.skipListings ? notListing : undefined,
+    custom: true,
+  };
+}
+
+/** Built-in sites + the ones added on the Kitchen "Sites" page. */
+export async function allSites(): Promise<SiteConfig[]> {
+  const rows = await prisma.crawlSite.findMany({ orderBy: { createdAt: 'asc' } });
+  return [...SITES, ...rows.map(siteFromRow)];
+}
 
 // recipeCuisine values seen in the wild → our canonical cuisine names
 // (the ones taste.ts CUISINE_GROUPS knows).
@@ -120,19 +140,27 @@ export interface CrawlReport {
   imported: number;
   skipped: number; // not a recipe, or out of scope
   failed: number;
+  /** URLs still to fetch this run (known ones excluded) */
+  todo?: number;
 }
 
 export async function crawlSite(
   site: SiteConfig,
   log: (msg: string) => void = console.log,
-  opts: { limit?: number; dryRun?: boolean; intervalMs?: number } = {},
+  opts: { limit?: number; dryRun?: boolean; intervalMs?: number; onProgress?: (r: CrawlReport) => void | Promise<void> } = {},
 ): Promise<CrawlReport> {
+  // Sites typed in on the Sites page are user input: same guard as the chat
+  // (public addresses only), checked per URL.
+  const fetchText = async (url: string, accept: string) => {
+    if (site.custom && process.env.CHAT_ALLOW_PRIVATE_URLS !== '1') await assertPublicUrl(url);
+    return politeFetch(url, { accept, minIntervalMs: intervalMs });
+  };
   const report: CrawlReport = { site: site.id, urls: 0, known: 0, fetched: 0, imported: 0, skipped: 0, failed: 0 };
   const intervalMs = opts.intervalMs ?? 1500;
   let urls: string[] = [];
   for (const sm of site.sitemaps) {
     try {
-      urls.push(...parseSitemap(await politeFetch(sm, { accept: 'application/xml,text/xml', minIntervalMs: intervalMs })));
+      urls.push(...parseSitemap(await fetchText(sm, 'application/xml,text/xml')));
     } catch (err) {
       log(`[sites] ${site.id}: sitemap ${sm} failed: ${(err as Error).message}`);
     }
@@ -152,11 +180,15 @@ export async function crawlSite(
   const known = new Set([...have.map((h) => h.sourceId), ...skipped]);
   const todo = urls.filter((_, i) => !known.has(ids[i]));
   report.known = urls.length - todo.length;
+  const batch = opts.limit ? todo.slice(0, opts.limit) : todo;
+  report.todo = batch.length;
+  await opts.onProgress?.(report);
 
-  for (const url of opts.limit ? todo.slice(0, opts.limit) : todo) {
+  for (const url of batch) {
     report.fetched++;
+    if (report.fetched > 1) await opts.onProgress?.(report);
     try {
-      const html = await politeFetch(url, { accept: 'text/html,application/xhtml+xml', minIntervalMs: intervalMs });
+      const html = await fetchText(url, 'text/html,application/xhtml+xml');
       const parsed = parseRecipeHtml(html, url);
       const recipe = parsed && classifySiteRecipe(parsed, site);
       if (!recipe) {
@@ -182,6 +214,9 @@ export async function crawlSite(
 
 export async function crawlSites(log: (msg: string) => void = console.log, opts: { only?: string; limit?: number; dryRun?: boolean } = {}): Promise<CrawlReport[]> {
   const out: CrawlReport[] = [];
-  for (const site of SITES.filter((s) => !opts.only || s.id === opts.only)) out.push(await crawlSite(site, log, opts));
+  const sites = (await allSites()).filter((s) => !opts.only || s.id === opts.only);
+  // a site being crawled from the Sites page right now waits for next week
+  const busy = new Set((await prisma.crawlSite.findMany({ where: { runStatus: 'running' }, select: { id: true } })).map((r) => r.id));
+  for (const site of sites.filter((s) => !busy.has(s.id))) out.push(await crawlSite(site, log, opts));
   return out;
 }

@@ -18,19 +18,19 @@ datasource db {
 }
 
 model User {
-  id        String   @id @default(uuid())
-  username  String   @unique
-  email     String?  @unique
-  password  String
-  salt      String
-  isGuest   Boolean  @default(false)
-  role      String   @default("user")
+  id          String   @id @default(uuid())
+  username    String   @unique
+  email       String?  @unique
+  password    String
+  salt        String
+  isGuest     Boolean  @default(false)
+  role        String   @default("user")
   // Feature grants on top of `role`, e.g. ["recipes"]. Admins implicitly
   // have every permission (see middleware/Authentication.ts hasPermission);
   // guest never gets any — it's a shared identity.
   permissions String[] @default([])
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
   notes           Note[]
   noteShares      NoteShare[]
@@ -38,6 +38,9 @@ model User {
   recipeDislikes  RecipeDislike[]
   chatThreads     ChatThread[]
   aiRequests      AiRequest[]
+  savedFilters    SavedFilter[]
+  // Kitchen: source keys ('mealdb', 'web:<host>', …) starred in the filters
+  pinnedSites     String[]         @default([])
 }
 
 enum NoteType {
@@ -114,54 +117,54 @@ enum RecipeDifficulty {
 }
 
 model Recipe {
-  id          String           @id @default(uuid())
+  id           String           @id @default(uuid())
   // 'mealdb' | 'web' (schema.org JSON-LD import) | 'ai' (generated) |
   // 'own' (written by the household — the taste references, see
   // lib/similarity.ts)
-  source      String
+  source       String
   // Stable id within the source (mealdb idMeal, canonical URL for 'web',
   // uuid for 'ai'), so re-scraping upserts instead of duplicating.
-  sourceId    String
-  sourceUrl   String?
-  title       String
-  image       String?
+  sourceId     String
+  sourceUrl    String?
+  title        String
+  image        String?
   // Original remote URL once `image` points at our local copy (images.ts)
-  imageSource String?
+  imageSource  String?
   // Extra photos (own recipes): served paths like /api/uploads/<uuid>.jpg.
   // `image` is the cover; `photos` holds all of them, cover first.
-  photos      String[]         @default([])
+  photos       String[]         @default([])
   // Remarks from the Kitchen AI chat (checks, corrections, substitutions,
   // tips), shown as their own block on the recipe page. Never touched by
   // scrapers; written via the chat tools add_kitchen_note / update_recipe.
   kitchenNotes String?
-  cuisine     String?
+  cuisine      String?
   // Normalized lowercase categories: soup, dessert, meat, fish, side, ...
-  categories  String[]         @default([])
-  servings    Int              @default(4)
-  prepMinutes Int?
-  cookMinutes Int?
+  categories   String[]         @default([])
+  servings     Int              @default(4)
+  prepMinutes  Int?
+  cookMinutes  Int?
   totalMinutes Int?
-  difficulty  RecipeDifficulty @default(medium)
+  difficulty   RecipeDifficulty @default(medium)
   // True for unusual/regional cuisines — feeds the daily "adventurous" tier.
-  exotic      Boolean          @default(false)
+  exotic       Boolean          @default(false)
   // Per serving. Null until known (scraped nutrition or AI enrichment).
-  calories    Int?
-  protein     Int?
-  fat         Int?
-  carbs       Int?
+  calories     Int?
+  protein      Int?
+  fat          Int?
+  carbs        Int?
   // [{ name, quantity: number|null, unit: string|null, note: string|null }]
-  ingredients Json
-  steps       String[]
+  ingredients  Json
+  steps        String[]
   // Set once AI enrichment has filled the gaps (time/calories/difficulty),
   // so the enrich job never re-processes a recipe.
-  enrichedAt  DateTime?
-  createdById String?
-  createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt
+  enrichedAt   DateTime?
+  createdById  String?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
 
-  favorites   RecipeFavorite[]
-  dislikes    RecipeDislike[]
-  dailyPicks  DailyPick[]
+  favorites  RecipeFavorite[]
+  dislikes   RecipeDislike[]
+  dailyPicks DailyPick[]
 
   @@unique([source, sourceId])
   @@index([difficulty])
@@ -281,4 +284,37 @@ model TasteProfile {
   data        Json
   updatedById String?
   updatedAt   DateTime @updatedAt
+}
+
+// Recipe sites added from the Kitchen "Sites" page (kitchen-ai permission).
+// Crawled exactly like the built-in list in sources/sites.ts (sitemaps →
+// schema.org Recipe pages), plus a run status the page polls.
+model CrawlSite {
+  id             String    @id // slug: [a-z0-9-], unique across built-in sites too
+  name           String?
+  homepage       String
+  sitemaps       String[]
+  scope          String    @default("all") // 'all' | 'slavic'
+  defaultCuisine String?
+  skipListings   Boolean   @default(true) // drop category/tag/about… URLs
+  createdById    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  runStatus      String    @default("idle") // idle | running | done | failed
+  runStartedAt   DateTime?
+  runFinishedAt  DateTime?
+  runReport      Json?
+  runError       String?
+}
+
+// Kitchen: named filter sets a person saved (Browse query string).
+model SavedFilter {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  query     String
+  createdAt DateTime @default(now())
+
+  @@index([userId])
 }

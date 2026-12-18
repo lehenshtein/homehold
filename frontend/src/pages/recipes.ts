@@ -13,7 +13,8 @@ import { formatAmount, scaleFactor, scaleIngredient } from '../recipes/scale';
 import { newEditor, renderEditor, wireEditor, type EditorState } from '../recipes/ours';
 import { renderTaste, wireTaste } from '../recipes/taste-view';
 import { chatPageChanged, mountChat, unmountChat } from '../recipes/chat';
-import type { TasteProfile, TasteResponse } from '../recipes/api';
+import { mountSites, unmountSites } from '../recipes/sites';
+import type { KitchenPrefs, TasteProfile, TasteResponse } from '../recipes/api';
 
 // homehold.website/recipes — one page, several views, URL-addressable via
 // query params (?view=browse, ?r=<id>) so Telegram links open a recipe
@@ -21,8 +22,8 @@ import type { TasteProfile, TasteResponse } from '../recipes/api';
 // rule: anything typed into (search, AI prompt) is never re-rendered while
 // focused — only its result containers are (setHtml).
 
-type View = 'today' | 'browse' | 'random' | 'ours' | 'edit' | 'favorites' | 'taste' | 'ai';
-const VIEWS: View[] = ['today', 'browse', 'random', 'ours', 'edit', 'favorites', 'taste', 'ai'];
+type View = 'today' | 'browse' | 'random' | 'ours' | 'edit' | 'favorites' | 'taste' | 'ai' | 'sites';
+const VIEWS: View[] = ['today', 'browse', 'random', 'ours', 'edit', 'favorites', 'taste', 'ai', 'sites'];
 
 interface State {
   checking: boolean;
@@ -49,6 +50,10 @@ interface State {
   answer: AiAnswer | null;
   aiError: string | null;
   showFilters: boolean;
+  /** starred sources + saved filter sets (per account) */
+  prefs: KitchenPrefs | null;
+  /** "Save these filters" name box open */
+  savingFilter: boolean;
   ours: RecipeSummary[] | null;
   editId: string | null;
   editor: EditorState | null;
@@ -76,6 +81,8 @@ const state: State = {
   list: null,
   favorites: null,
   random: null,
+  prefs: null,
+  savingFilter: false,
   dislikeOpen: false,
   detail: null,
   servings: 4,
@@ -220,6 +227,7 @@ function renderHeader(): string {
         ${tab('favorites', 'Favourites')}
         ${tab('taste', 'Our taste')}
         ${tab('ai', 'Ask AI', left)}
+        ${state.user?.permissions.includes('kitchen-ai') ? tab('sites', 'Sites') : ''}
       </nav>
       <div class="k-user"><a href="/">${escapeHtml(state.user?.username ?? '')}</a></div>
     </header>`;
@@ -257,15 +265,118 @@ function chip(group: string, value: string, label: string, on: boolean, count?: 
   return `<button type="button" class="k-chip${on ? ' on' : ''}" data-chip="${group}" data-value="${escapeHtml(value)}" aria-pressed="${on}">${escapeHtml(label)}${count !== undefined ? `<small>${count}</small>` : ''}</button>`;
 }
 
+// ---------- filters in the address bar (shareable) + remembered ----------
+
+const FILTERS_KEY = 'homehold.kitchen.filters';
+const FILTER_PARAMS = ['q', 'category', 'difficulty', 'cuisine', 'maxMinutes', 'maxCalories', 'exotic', 'site', 'sort'];
+const SORTS: Filters['sort'][] = ['taste', 'title', 'quick', 'light', 'new'];
+
+function filtersToQuery(f: Filters): string {
+  const p = new URLSearchParams();
+  if (f.search.trim()) p.set('q', f.search.trim());
+  if (f.category.length) p.set('category', f.category.join(','));
+  if (f.difficulty.length) p.set('difficulty', f.difficulty.join(','));
+  if (f.cuisine) p.set('cuisine', f.cuisine);
+  if (f.maxMinutes) p.set('maxMinutes', String(f.maxMinutes));
+  if (f.maxCalories) p.set('maxCalories', String(f.maxCalories));
+  if (f.exotic) p.set('exotic', '1');
+  if (f.site) p.set('site', f.site);
+  if (f.sort !== 'taste') p.set('sort', f.sort);
+  return p.toString();
+}
+
+function filtersFromQuery(p: URLSearchParams): Filters {
+  const num = (k: string) => {
+    const n = Number(p.get(k));
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+  const list = (k: string) => (p.get(k) ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  const sort = p.get('sort') as Filters['sort'];
+  return {
+    ...EMPTY_FILTERS,
+    search: (p.get('q') ?? '').slice(0, 80),
+    category: list('category'),
+    difficulty: list('difficulty').filter((d): d is Difficulty => d === 'easy' || d === 'medium' || d === 'hard'),
+    cuisine: p.get('cuisine') ?? '',
+    maxMinutes: num('maxMinutes'),
+    maxCalories: num('maxCalories'),
+    exotic: p.get('exotic') === '1',
+    site: p.get('site') ?? '',
+    sort: SORTS.includes(sort) ? sort : 'taste',
+  };
+}
+
+function hasFilterParams(p: URLSearchParams): boolean {
+  return FILTER_PARAMS.some((k) => p.has(k));
+}
+
+/** Browse keeps its filters in the URL (copy the link = share the filters) and remembers the last ones. */
+function syncFilterUrl(): void {
+  const q = filtersToQuery(state.filters);
+  try {
+    localStorage.setItem(FILTERS_KEY, q);
+  } catch {
+    /* private mode */
+  }
+  if (state.view !== 'browse' || state.recipeId) return;
+  const href = `/recipes?view=browse${q ? `&${q}` : ''}`;
+  if (window.location.pathname + window.location.search !== href) history.replaceState(null, '', href);
+}
+
+function siteLabel(key: string): string {
+  return state.facets?.sites.find((x) => x.value === key)?.label ?? key.replace(/^web:/, '');
+}
+
 function activeFilterCount(): number {
   const f = state.filters;
   return f.category.length + f.difficulty.length + (f.cuisine ? 1 : 0) + (f.site ? 1 : 0) + (f.maxMinutes ? 1 : 0) + (f.maxCalories ? 1 : 0) + (f.exotic ? 1 : 0);
+}
+
+function renderSourcePicker(): string {
+  const f = state.filters;
+  const pins = state.prefs?.pinnedSites ?? [];
+  const count = (key: string) => state.facets?.sites.find((x) => x.value === key)?.count;
+  const pinned = pins.length
+    ? `<div class="k-chips">${pins.map((key) => chip('site', key, `★ ${siteLabel(key)}`, f.site === key, count(key))).join('')}</div>`
+    : '';
+  const starred = !!f.site && pins.includes(f.site);
+  return `
+    ${pinned}
+    <div class="k-source-pick">
+      <select id="k-site" class="k-select" aria-label="Source">
+        <option value="">Any source</option>
+        ${(state.facets?.sites ?? []).map((x) => `<option value="${escapeHtml(x.value)}"${f.site === x.value ? ' selected' : ''}>${pins.includes(x.value) ? '★ ' : ''}${escapeHtml(x.label)} (${x.count})</option>`).join('')}
+      </select>
+      ${f.site && state.prefs ? `<button type="button" class="k-link" id="k-pin" aria-pressed="${starred}">${starred ? '★ Unstar' : '☆ Star this source'}</button>` : ''}
+    </div>`;
+}
+
+function renderSaved(): string {
+  const prefs = state.prefs;
+  if (!prefs) return '';
+  const current = filtersToQuery(state.filters);
+  const known = prefs.savedFilters.some((x) => x.query === current);
+  const chips = prefs.savedFilters
+    .map((x) => `<span class="k-saved"><button type="button" class="k-chip${x.query === current ? ' on' : ''}" data-saved-apply="${x.id}">${escapeHtml(x.name)}</button><button type="button" class="k-saved-del" data-saved-del="${x.id}" aria-label="Delete saved filter ${escapeHtml(x.name)}">×</button></span>`)
+    .join('');
+  const save = !current || known
+    ? ''
+    : state.savingFilter
+      ? `<form id="k-save-filter" class="k-save-filter"><input name="name" maxlength="60" placeholder="Name, e.g. Quick Polish" required autocomplete="off" /><button type="submit" class="k-button ghost">Save</button><button type="button" class="k-link" id="k-save-cancel">Cancel</button></form>`
+      : '<button type="button" class="k-link" id="k-save-open">☆ Save these filters</button>';
+  const share = current ? '<button type="button" class="k-link" id="k-share">Copy link</button>' : '';
+  if (!chips && !save && !share) return '';
+  return `<div class="k-saved-row">${chips ? `<span class="k-saved-label">Saved:</span>${chips}` : ''}${save}${share}</div>`;
 }
 
 function renderFilterPanel(): string {
   const f = state.filters;
   const facets = state.facets;
   return `
+    <div class="k-filter-group">
+      <h4>Source</h4>
+      ${renderSourcePicker()}
+    </div>
     <div class="k-filter-group">
       <h4>Course &amp; type</h4>
       <div class="k-chips">${(facets?.categories ?? []).map((c) => chip('category', c.value, CATEGORY_LABELS[c.value] ?? c.value, f.category.includes(c.value), c.count)).join('')}</div>
@@ -290,13 +401,6 @@ function renderFilterPanel(): string {
         <select id="k-cuisine" class="k-select">
           <option value="">Any cuisine</option>
           ${(facets?.cuisines ?? []).map((c) => `<option value="${escapeHtml(c.value)}"${f.cuisine === c.value ? ' selected' : ''}>${escapeHtml(c.value)} (${c.count})</option>`).join('')}
-        </select>
-      </div>
-      <div class="k-filter-group">
-        <h4>Source</h4>
-        <select id="k-site" class="k-select">
-          <option value="">Any source</option>
-          ${(facets?.sites ?? []).map((x) => `<option value="${escapeHtml(x.value)}"${f.site === x.value ? ' selected' : ''}>${escapeHtml(x.label)} (${x.count})</option>`).join('')}
         </select>
       </div>
       <div class="k-filter-group">
@@ -335,6 +439,7 @@ function renderBrowse(): string {
         <button type="button" class="k-button ghost" id="k-toggle-filters" aria-expanded="${state.showFilters}">Filters${n ? ` <span class="k-count">${n}</span>` : ''}</button>
       </div>
       <div id="k-filters" class="k-filters"${state.showFilters ? '' : ' hidden'}>${renderFilterPanel()}</div>
+      <div id="k-saved-row">${renderSaved()}</div>
     </section>
     <div id="k-results">${renderResults()}</div>`;
 }
@@ -602,6 +707,7 @@ function renderUnsafe(): void {
     : state.view === 'favorites' ? renderFavorites()
     : state.view === 'random' ? renderRandom()
     : state.view === 'ai' ? renderAi()
+    : state.view === 'sites' ? (state.user?.permissions.includes('kitchen-ai') ? '<div id="k-sites-root"></div>' : '<p class="k-empty">The Sites page is only for the household.</p>')
     : renderToday();
 
   app.innerHTML = `
@@ -612,6 +718,16 @@ function renderUnsafe(): void {
       <footer class="k-footer">Recipes from TheMealDB, their original authors, and us. Homehold Kitchen.</footer>
     </div>`;
   attachHandlers();
+  const sitesRoot = document.getElementById('k-sites-root');
+  if (sitesRoot && !state.recipeId) {
+    mountSites(sitesRoot, {
+      cuisines: (state.facets?.cuisines ?? []).map((c) => c.value),
+      onRecipesChanged: () => {
+        state.facets = null;
+        state.list = null;
+      },
+    });
+  } else unmountSites();
   chatPageChanged();
 }
 
@@ -670,7 +786,9 @@ function loadView(): void {
   document.title = 'Homehold Kitchen';
   if (state.view === 'today') void guard(async () => { state.daily = await recipesApi.daily(); });
   if (state.view === 'browse') {
+    syncFilterUrl();
     void guard(async () => {
+      if (!state.prefs) state.prefs = await recipesApi.prefs().catch(() => null);
       const [facets, list] = await Promise.all([state.facets ? Promise.resolve(state.facets) : recipesApi.facets(), recipesApi.list(state.filters)]);
       state.facets = facets;
       state.list = list;
@@ -700,6 +818,11 @@ function loadView(): void {
     state.random = null;
     void guard(async () => { state.random = (await recipesApi.random(20)).items; });
   }
+  if (state.view === 'sites' && !state.facets) {
+    void recipesApi.facets().then((x) => {
+      state.facets = x;
+    }).catch(() => undefined);
+  }
   if (state.view === 'ai') {
     void guard(async () => {
       const [quota, history] = await Promise.all([recipesApi.quota(), recipesApi.history()]);
@@ -715,6 +838,12 @@ function readUrl(): void {
   const v = p.get('view');
   state.view = VIEWS.includes(v as View) ? (v as View) : 'today';
   state.editId = p.get('id');
+  if (state.view === 'browse' && !state.recipeId && hasFilterParams(p)) {
+    const next = filtersFromQuery(p);
+    if (filtersToQuery(next) !== filtersToQuery(state.filters)) state.list = null;
+    state.filters = next;
+    if (filtersToQuery({ ...next, search: '' })) state.showFilters = true;
+  }
 }
 
 function navigate(href: string): void {
@@ -746,6 +875,8 @@ function maybeMountChat(): void {
 let listSeq = 0;
 async function refreshResults(): Promise<void> {
   const seq = ++listSeq;
+  syncFilterUrl();
+  if (document.getElementById('k-saved-row')) repaintSaved();
   try {
     const list = await recipesApi.list(state.filters);
     if (seq !== listSeq) return; // a newer query already went out
@@ -760,6 +891,7 @@ async function refreshResults(): Promise<void> {
 
 function repaintFilters(): void {
   setHtml('k-filters', renderFilterPanel());
+  repaintSaved();
   const btn = document.getElementById('k-toggle-filters');
   const n = activeFilterCount();
   if (btn) btn.innerHTML = `Filters${n ? ` <span class="k-count">${n}</span>` : ''}`;
@@ -876,6 +1008,9 @@ function attachFilterHandlers(): void {
         case 'exotic':
           f.exotic = !f.exotic;
           break;
+        case 'site':
+          f.site = f.site === v ? '' : v;
+          break;
       }
       state.list = null;
       repaintFilters();
@@ -901,6 +1036,89 @@ function attachFilterHandlers(): void {
     state.filters = { ...EMPTY_FILTERS, search: f.search };
     repaintFilters();
     void refreshResults();
+  });
+  document.getElementById('k-pin')?.addEventListener('click', () => {
+    const prefs = state.prefs;
+    if (!prefs || !f.site) return;
+    const next = prefs.pinnedSites.includes(f.site) ? prefs.pinnedSites.filter((x) => x !== f.site) : [...prefs.pinnedSites, f.site];
+    prefs.pinnedSites = next;
+    repaintFilters();
+    void recipesApi.putPins(next).catch((err) => {
+      state.error = err instanceof Error ? err.message : 'Could not save the star';
+      render();
+    });
+  });
+}
+
+function repaintSaved(): void {
+  setHtml('k-saved-row', renderSaved());
+  attachSavedHandlers();
+}
+
+/** Re-renders Browse for new filters (saved set applied, back/forward). */
+function applyFilters(next: Filters): void {
+  state.filters = next;
+  state.list = null;
+  render();
+  void refreshResults();
+}
+
+function attachSavedHandlers(): void {
+  document.querySelectorAll<HTMLButtonElement>('[data-saved-apply]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const saved = state.prefs?.savedFilters.find((x) => x.id === b.dataset.savedApply);
+      if (!saved) return;
+      const next = filtersFromQuery(new URLSearchParams(saved.query));
+      if (filtersToQuery(next).replace(/(^|&)q=[^&]*/, '') !== '') state.showFilters = true;
+      applyFilters(next);
+    }),
+  );
+  document.querySelectorAll<HTMLButtonElement>('[data-saved-del]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      const prefs = state.prefs;
+      const saved = prefs?.savedFilters.find((x) => x.id === b.dataset.savedDel);
+      if (!prefs || !saved || !window.confirm(`Delete the saved filter “${saved.name}”?`)) return;
+      try {
+        await recipesApi.deleteFilter(saved.id);
+        prefs.savedFilters = prefs.savedFilters.filter((x) => x.id !== saved.id);
+      } catch (err) {
+        state.error = err instanceof Error ? err.message : 'Could not delete it';
+      }
+      repaintSaved();
+    }),
+  );
+  document.getElementById('k-save-open')?.addEventListener('click', () => {
+    state.savingFilter = true;
+    repaintSaved();
+    document.querySelector<HTMLInputElement>('#k-save-filter input')?.focus();
+  });
+  document.getElementById('k-save-cancel')?.addEventListener('click', () => {
+    state.savingFilter = false;
+    repaintSaved();
+  });
+  document.getElementById('k-save-filter')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const input = (e.currentTarget as HTMLFormElement).querySelector<HTMLInputElement>('input');
+    const name = input?.value.trim() ?? '';
+    if (!name || !state.prefs) return;
+    try {
+      const saved = await recipesApi.saveFilter(name, filtersToQuery(state.filters));
+      state.prefs.savedFilters = [...state.prefs.savedFilters, saved];
+      state.savingFilter = false;
+    } catch (err) {
+      window.alert(err instanceof Error ? err.message : 'Could not save the filters');
+    }
+    repaintSaved();
+  });
+  document.getElementById('k-share')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget as HTMLButtonElement;
+    const link = `${window.location.origin}/recipes?view=browse&${filtersToQuery(state.filters)}`;
+    try {
+      await navigator.clipboard.writeText(link);
+      btn.textContent = 'Link copied';
+    } catch {
+      window.prompt('Copy this link:', link);
+    }
   });
 }
 
@@ -977,6 +1195,7 @@ function attachHandlers(): void {
     window.clearTimeout(searchTimer);
     searchTimer = window.setTimeout(() => void refreshResults(), 350);
   });
+  attachSavedHandlers();
   document.getElementById('k-toggle-filters')?.addEventListener('click', (e) => {
     state.showFilters = !state.showFilters;
     const panel = document.getElementById('k-filters');
@@ -1044,6 +1263,13 @@ function attachHandlers(): void {
 
 export async function initRecipes(): Promise<void> {
   installPlateFallback();
+  try {
+    // last-used Browse filters; a shared link (filters in the URL) wins in readUrl()
+    state.filters = filtersFromQuery(new URLSearchParams(localStorage.getItem(FILTERS_KEY) ?? ''));
+    if (filtersToQuery({ ...state.filters, search: '' })) state.showFilters = true;
+  } catch {
+    /* private mode */
+  }
   readUrl();
   window.addEventListener('popstate', () => {
     readUrl();

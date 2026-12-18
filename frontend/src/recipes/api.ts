@@ -60,6 +60,17 @@ export interface Facets {
   sites: Array<{ value: string; label: string; count: number }>;
 }
 
+export interface SavedFilter {
+  id: string;
+  name: string;
+  query: string;
+}
+
+export interface KitchenPrefs {
+  pinnedSites: string[];
+  savedFilters: SavedFilter[];
+}
+
 export interface Quota {
   limit: number;
   used: number;
@@ -137,6 +148,10 @@ export const recipesApi = {
   list: (f: Partial<Filters> & { favorites?: boolean; own?: boolean; page?: number }) =>
     apiFetch<{ total: number; page: number; items: RecipeSummary[] }>(`/recipe?${filterQuery(f)}`),
   facets: () => apiFetch<Facets>('/recipe/facets'),
+  prefs: () => apiFetch<KitchenPrefs>('/recipe/prefs'),
+  putPins: (sites: string[]) => apiFetch<{ pinnedSites: string[] }>('/recipe/prefs/pins', { method: 'PUT', body: JSON.stringify({ sites }) }),
+  saveFilter: (name: string, query: string) => apiFetch<SavedFilter>('/recipe/saved-filters', { method: 'POST', body: JSON.stringify({ name, query }) }),
+  deleteFilter: (id: string) => apiFetch<{ deleted: boolean }>(`/recipe/saved-filters/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   random: (count = 20) => apiFetch<{ items: RecipeSummary[] }>(`/recipe/random?count=${count}`),
   daily: () => apiFetch<{ day: string; items: Array<{ tier: Tier; recipe: RecipeSummary }> }>('/recipe/daily'),
   get: (id: string) => apiFetch<RecipeDetail>(`/recipe/${encodeURIComponent(id)}`),

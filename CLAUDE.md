@@ -555,6 +555,36 @@ or update: `sh ai-bridge/install.sh`; logs: `journalctl -u homehold-ai-bridge`.
   index, so a 4th request can't succeed even when requests race (tested
   with 6 concurrent). A failed AI call releases its slot.
 
+### Sites page (added 2026-12-18)
+`/recipes?view=sites`, tab shown only with `kitchen-ai`; API `/recipe-sites`
+behind `recipes` + `kitchen-ai` (same gate as the chat). Plain scripts, no AI:
+`sources/discover.ts` reads robots.txt `Sitemap:` lines (else tries
+/sitemap_index.xml, /sitemap.xml, /wp-sitemap.xml, /post-sitemap.xml),
+expands sitemap indexes, classifies children by name (recipe → likely,
+post → maybe, page/category/tag/author/web-story/taxonomies/wprm → not),
+then samples 3 pages of up to 3 likely sitemaps for schema.org Recipe data
+and ticks the ones that have it. robots.txt AI-agent blocks are shown as
+information only. Saved sites live in `CrawlSite` (id slug unique across
+built-ins, sitemaps, scope all|slavic, defaultCuisine, skipListings → the
+`notListing` filter) and are crawled by the weekly job too (`allSites()`).
+`POST /recipe-sites {…, start:true}` / `POST /:id/run` start a background
+crawl (`sites.runner.ts`, one at a time per process, 409 otherwise); progress
+(`CrawlReport` + `todo`) is written to the row every ~2 s and the page polls.
+Custom sites' URLs pass `assertPublicUrl` per fetch. Deleting a site keeps
+its recipes. Restart → running imports marked failed (`failInterruptedRuns`).
+
+### Browse filters in the URL, stars, saved filters (added 2026-12-18)
+Browse mirrors its filters into the address bar (`?view=browse&q=…&site=…`
+via `history.replaceState`), so a copied link opens with the same filters;
+the last ones are remembered in localStorage (`homehold.kitchen.filters`); a
+link's filters win. Per account: `User.pinnedSites` (starred sources, shown
+as chips in the Source group; `PUT /recipe/prefs/pins`) and `SavedFilter`
+(name + query string; `GET /recipe/prefs`, `POST|DELETE /recipe/saved-filters`).
+
+### Ask AI never writes recipes (2026-12-18)
+Owner's call: picks come only from the catalog; the schema has no
+`newRecipes`, fewer (even zero) picks are returned with an honest message.
+
 ### API (`/recipe`, all behind `requirePermission('recipes')`)
 `GET /` (filters: `search` (title/cuisine/ingredients), `category` csv =
 ALL, `difficulty` csv, `cuisine`, `maxMinutes`, `maxCalories`,

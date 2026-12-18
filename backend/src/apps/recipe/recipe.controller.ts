@@ -217,6 +217,48 @@ const random = async (req: AuthRequest, res: Response) => {
   return res.status(200).json({ items: await withFavorites(req.user!.id, picked) });
 };
 
+const MAX_PINS = 30;
+const MAX_SAVED_FILTERS = 30;
+
+/** GET /recipe/prefs — this person's starred sources and saved filters. */
+const prefs = async (req: AuthRequest, res: Response) => {
+  const [user, saved] = await Promise.all([
+    prisma.user.findUniqueOrThrow({ where: { id: req.user!.id }, select: { pinnedSites: true } }),
+    prisma.savedFilter.findMany({ where: { userId: req.user!.id }, orderBy: { createdAt: 'asc' }, select: { id: true, name: true, query: true } }),
+  ]);
+  return res.status(200).json({ pinnedSites: user.pinnedSites, savedFilters: saved });
+};
+
+/** PUT /recipe/prefs/pins {sites} — replace the starred source keys. */
+const putPins = async (req: AuthRequest, res: Response) => {
+  const sites = req.body?.sites;
+  if (!Array.isArray(sites) || sites.length > MAX_PINS || !sites.every((x) => typeof x === 'string' && x.length > 0 && x.length <= 120)) {
+    return res.status(400).json({ message: `sites: up to ${MAX_PINS} source keys` });
+  }
+  const user = await prisma.user.update({ where: { id: req.user!.id }, data: { pinnedSites: [...new Set(sites as string[])] }, select: { pinnedSites: true } });
+  return res.status(200).json(user);
+};
+
+/** POST /recipe/saved-filters {name, query} — save the current Browse filters. */
+const saveFilter = async (req: AuthRequest, res: Response) => {
+  const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+  const query = typeof req.body?.query === 'string' ? req.body.query.trim().replace(/^\?/, '') : '';
+  if (!name || name.length > 60) return res.status(400).json({ message: 'Name: 1–60 characters' });
+  if (query.length > 1000) return res.status(400).json({ message: 'Those filters are too long' });
+  if ((await prisma.savedFilter.count({ where: { userId: req.user!.id } })) >= MAX_SAVED_FILTERS) {
+    return res.status(400).json({ message: `At most ${MAX_SAVED_FILTERS} saved filters; delete one first` });
+  }
+  const saved = await prisma.savedFilter.create({ data: { userId: req.user!.id, name, query }, select: { id: true, name: true, query: true } });
+  return res.status(201).json(saved);
+};
+
+/** DELETE /recipe/saved-filters/:id — only your own. */
+const deleteFilter = async (req: AuthRequest, res: Response) => {
+  const { count } = await prisma.savedFilter.deleteMany({ where: { id: req.params.id, userId: req.user!.id } });
+  if (!count) return res.status(404).json({ message: 'Not found' });
+  return res.status(200).json({ deleted: true });
+};
+
 /** GET /recipe/:id — full recipe. */
 const read = async (req: AuthRequest, res: Response) => {
   const recipe = await prisma.recipe.findUnique({ where: { id: req.params.id } });
@@ -391,4 +433,4 @@ const importUrl = async (req: AuthRequest, res: Response) => {
   }
 };
 
-export default { list, facets, random, getTaste, putTaste, daily, read, addFavorite, removeFavorite, addDislike, removeDislike, dislikes, aiQuota, aiHistory, aiSuggest, importUrl };
+export default { list, facets, random, prefs, putPins, saveFilter, deleteFilter, getTaste, putTaste, daily, read, addFavorite, removeFavorite, addDislike, removeDislike, dislikes, aiQuota, aiHistory, aiSuggest, importUrl };
