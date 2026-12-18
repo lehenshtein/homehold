@@ -118,6 +118,27 @@ describeDb('Kitchen AI chat', () => {
     expect(done.quota.used).toBe(1);
   });
 
+  it('a model that claims its tools are unavailable on a link gets one reminder', async () => {
+    const seen: string[] = [];
+    script = (prompt) => {
+      seen.push(prompt);
+      if (!prompt.includes('Your tools ARE available')) return { reply: 'My tools are unavailable right now.', calls: [] };
+      return { reply: 'Still nothing.', calls: [] };
+    };
+    const t = await newThread(ai);
+    await request(app).post(`/chat/threads/${t}/messages`).set('authorization', ai).send({ text: `${base}/moved` }).expect(202);
+    const done = await waitDone(ai, t);
+    expect(seen).toHaveLength(2); // exactly one retry, never a loop
+    expect(done.messages[1]).toMatchObject({ status: 'done', content: 'Still nothing.' });
+
+    // plain questions without a link are answered as-is
+    seen.length = 0;
+    script = (prompt) => { seen.push(prompt); return { reply: 'Hello!', calls: [] }; };
+    await request(app).post(`/chat/threads/${t}/messages`).set('authorization', ai).send({ text: 'привіт' }).expect(202);
+    await waitDone(ai, t);
+    expect(seen).toHaveLength(1);
+  });
+
   it('tools: unread sources, duplicates and deletes are guarded', async () => {
     const { user } = await makeUser('cook2', { permissions: ['recipes', 'kitchen-ai'] });
     const ctx = { user, readUrls: new Set<string>() };

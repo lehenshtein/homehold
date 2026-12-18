@@ -52,6 +52,8 @@ export function systemPrompt(): string {
 
 How you work: each answer is JSON {reply, calls}. To act, put tool calls in "calls" (run in order, results come back to you) and a short status in "reply". When you are done, return "calls": [] and your final answer in "reply". You have at most ${MAX_STEPS} steps per message.
 
+IMPORTANT: never use native tool/function calling in this session. You have no native tools: any native tool call fails with "No such tool available", and that error says nothing about the kitchen tools. The kitchen tools below are actions the Homehold backend runs for you when you WRITE them into the "calls" array of your JSON answer; that is the only way to use them, and they are always available. So, to read a link, answer {"reply": "...", "calls": [{"tool": "read_url", "args": {"url": "..."}}]}. Never tell the person that tools, reading links or saving are unavailable. Only report a problem after a tool result actually returned an error.
+
 Tools:
 ${TOOLS.map((t) => `- ${t.doc}`).join('\n')}
 
@@ -179,6 +181,7 @@ export async function runTurn(assistantMessageId: string): Promise<void> {
     for (const m of older) for (const a of ((m.actions as unknown as ChatAction[]) ?? [])) if (a.kind === 'read' && a.url) tctx.readUrls.add(canonicalUrl(a.url));
 
     const trace: Trace[] = [];
+    let nudged = false;
     const system = systemPrompt();
     for (let step = 0; step < MAX_STEPS; step++) {
       const { data } = await callBridge<StepOutput>({
@@ -189,6 +192,14 @@ export async function runTurn(assistantMessageId: string): Promise<void> {
         timeoutMs: 150_000,
       });
       const calls = (Array.isArray(data.calls) ? data.calls : []).slice(0, MAX_CALLS_PER_STEP);
+      if (!calls.length && !nudged && step === 0 && trace.length === 0 && /https?:\/\//i.test(request.content) && !actions.length) {
+        // Seen in prod: with no native tools, the model sometimes answers
+        // "my tools are unavailable" instead of listing read_url. One retry
+        // with a reminder fixes it.
+        nudged = true;
+        trace.push({ reply: data.reply || '', calls: [{ tool: '(none)', args: {}, result: { error: `You returned no calls. Your tools ARE available: don't call them natively, write them into the "calls" array of your JSON answer, e.g. {"tool": "read_url", "args": {"url": "..."}}.` } }] });
+        continue;
+      }
       if (!calls.length) {
         await save({ status: 'done', content: (data.reply || '…').trim(), progress: null, actions: actions as unknown as Prisma.InputJsonValue });
         return;
