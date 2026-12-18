@@ -19,6 +19,9 @@ export interface ToolContext {
   user: User;
   /** Links read in this conversation: only these may be saved as a source. */
   readUrls: Set<string>;
+  /** Recipe saved earlier in this turn: a note listed in the same step as
+   *  save_recipe can't know the new id yet, so it falls back to this one. */
+  lastSavedId?: string;
 }
 
 export interface ChatAction {
@@ -31,6 +34,7 @@ export interface ChatAction {
 export interface ToolResult {
   result: unknown;
   action?: ChatAction;
+  savedId?: string;
 }
 
 export class ToolError extends Error {}
@@ -266,6 +270,7 @@ async function saveRecipe(ctx: ToolContext, a: Args): Promise<ToolResult> {
   return {
     result: { saved: true, id: recipe.id, title: recipe.title, link: siteLink(recipe.id), source: recipe.source, picture: imageUrl ? (pictured ? 'saved' : 'could not be saved') : 'none' },
     action: { kind: 'saved', recipeId: recipe.id, title: recipe.title },
+    savedId: recipe.id,
   };
 }
 
@@ -296,7 +301,8 @@ const MAX_NOTES = 4000;
 
 /** Appends a dated remark to the recipe's Kitchen notes (keeps the last MAX_NOTES chars). */
 async function addKitchenNote(ctx: ToolContext, a: Args): Promise<ToolResult> {
-  const r = await recipeOr404(a.id);
+  const known = typeof a.id === 'string' && /^[0-9a-f-]{36}$/i.test(a.id) && (await prisma.recipe.count({ where: { id: a.id } })) > 0;
+  const r = await recipeOr404(known || !ctx.lastSavedId ? a.id : ctx.lastSavedId);
   const note = str(a, 'note', 1500, true)!;
   const day = new Date().toISOString().slice(0, 10);
   const entry = `${day} · ${ctx.user.username}: ${note}`;
@@ -370,7 +376,9 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
   if (!tool) return { result: { error: `Unknown tool ${name}` } };
   const a = args && typeof args === 'object' && !Array.isArray(args) ? (args as Args) : {};
   try {
-    return await tool.run(ctx, a);
+    const out = await tool.run(ctx, a);
+    if (out.savedId) ctx.lastSavedId = out.savedId;
+    return out;
   } catch (e) {
     if (e instanceof ToolError) return { result: { error: e.message } };
     console.error(`[chat] tool ${name} failed:`, e);

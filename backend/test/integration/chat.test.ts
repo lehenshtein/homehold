@@ -169,6 +169,11 @@ describeDb('Kitchen AI chat', () => {
     await runTool(ctx, 'update_recipe', { id: catalog.id, kitchenNotes: 'Rewritten.' });
     notes = (await prisma.recipe.findUniqueOrThrow({ where: { id: catalog.id } })).kitchenNotes!;
     expect(notes).toBe('Rewritten.');
+    // a note listed in the same step as save_recipe (id not known yet) lands on the new recipe
+    const fresh = { user, readUrls: new Set<string>() };
+    await runTool(fresh, 'save_recipe', { title: 'Fresh dish', ingredients: [{ name: 'Salt', quantity: 1, unit: 'g', note: null }], steps: ['Do it.'] });
+    expect((await runTool(fresh, 'add_kitchen_note', { id: '00000000-0000-0000-0000-000000000000', note: 'Imported.' })).action).toMatchObject({ kind: 'noted', title: 'Fresh dish' });
+    expect((await prisma.recipe.findFirstOrThrow({ where: { title: 'Fresh dish' } })).kitchenNotes).toMatch(/Imported\.$/);
     const detail = (await request(app).get(`/recipe/${catalog.id}`).set('authorization', ai)).body;
     expect(detail.kitchenNotes).toBe('Rewritten.');
   });
