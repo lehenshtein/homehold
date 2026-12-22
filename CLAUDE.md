@@ -718,6 +718,13 @@ Personal isometric map builder for tabletop sessions. Spec:
   Composed props are depth-sorted by `Pen` so all four rotations draw right.
   Autosave goes through `src/maps/saver.ts` (debounce, one request at a
   time, backoff on errors, `flush()` before leaving the editor).
+- **Tile modules**: `src/maps/tiles.ts` (base set, drawn by hand) plus
+  `src/maps/tiles/{home,industrial,nature,street}.ts` (drawn by Opus 5.6
+  through the same Pen kit, 2026-12-22). Shared types, `T()`, `wall()` and
+  `crateInto()` live in `src/maps/tile-kit.ts`. Themes and their groups are
+  derived from the catalogue (group order = first tile). The street car is two
+  tiles (`st-car-rear` + `st-car-front`) placed next to each other with the
+  same rotation.
 - **Floor bases** (`view.base`: none / thin 8 px / tall 32 px, two exclusive
   toggles in the editor): side walls under floor tiles, drawn only on open
   +u/+v edges (no floor next to it on the same level). Tiles with

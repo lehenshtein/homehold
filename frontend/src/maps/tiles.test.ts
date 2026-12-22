@@ -16,7 +16,7 @@ describe('tile catalogue', () => {
   });
 
   it('every theme has at least one floor and one wall', () => {
-    expect(THEMES.map((t) => t.id)).toEqual(['home', 'industrial', 'nature']);
+    expect(THEMES.map((t) => t.id)).toEqual(['home', 'industrial', 'nature', 'street']);
     for (const th of THEMES) {
       const own = TILES.filter((t) => t.theme === th.id);
       expect(own.some((t) => t.slot === 'floor'), th.id).toBe(true);
