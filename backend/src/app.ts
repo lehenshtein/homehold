@@ -3,7 +3,7 @@ import cors from 'cors';
 import { addUserToRequest } from './middleware/Authentication';
 import { uploadDir } from './apps/recipe/own.controller';
 import { recipesPreview } from './apps/recipe/og';
-import { AuthenticationRoutes, UserRoutes, NoteRoutes, RecipeRoutes, ChatRoutes, SiteRoutes, ShoppingRoutes } from './routes';
+import { AuthenticationRoutes, UserRoutes, NoteRoutes, RecipeRoutes, ChatRoutes, SiteRoutes, ShoppingRoutes, IsoMapRoutes } from './routes';
 
 // The Express app without listen() or background jobs, so the test suite
 // can drive it in-process with supertest. server.ts starts it for real.
@@ -11,6 +11,9 @@ export function createApp() {
   const app = express();
 
   app.use(cors());
+  // Maps carry the whole map as JSON: a bigger body limit, parsed before
+  // the global 100kb parser (which then skips the already-parsed body).
+  app.use('/isomap', express.json({ limit: '4mb' }));
   app.use(express.json());
   app.use(addUserToRequest);
 
@@ -26,6 +29,7 @@ export function createApp() {
   app.use('/chat', ChatRoutes);
   app.use('/recipe-sites', SiteRoutes);
   app.use('/shopping', ShoppingRoutes);
+  app.use('/isomap', IsoMapRoutes);
 
   // Link-preview page for /recipes, public; only preview bots are routed
   // here by frontend/nginx.conf. See apps/recipe/og.ts.

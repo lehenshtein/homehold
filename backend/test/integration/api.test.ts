@@ -60,7 +60,7 @@ describeDb('recipes API', () => {
   });
 
   it('/user/me exposes effective permissions; admin can grant them', async () => {
-    expect((await request(app).get('/user/me').set('authorization', admin)).body.permissions).toEqual(['recipes', 'kitchen-ai']);
+    expect((await request(app).get('/user/me').set('authorization', admin)).body.permissions).toEqual(['recipes', 'kitchen-ai', 'maps']);
     expect((await request(app).get('/user/me').set('authorization', plain)).body.permissions).toEqual([]);
 
     const users = (await request(app).get('/user/admin').set('authorization', admin).expect(200)).body;

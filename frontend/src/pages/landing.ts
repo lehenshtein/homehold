@@ -84,12 +84,23 @@ function renderRecipesCard(): string {
   `;
 }
 
+function renderMapsCard(): string {
+  return `
+    <a class="project-card" href="/maps">
+      <span class="icon icon-emoji" aria-hidden="true">🗺️</span>
+      <div class="name">Iso Maps</div>
+      <div class="description">Isometric map builder with PDF export</div>
+    </a>
+  `;
+}
+
 // Admin: grant/revoke feature permissions per account. Each checkbox saves
 // immediately. 'kitchen-ai' (the Kitchen chat) only works together with
 // 'recipes'; the backend checks both.
 const ACCESS: Array<[permission: string, label: string]> = [
   ['recipes', 'Kitchen'],
   ['kitchen-ai', 'Kitchen AI chat'],
+  ['maps', 'Iso Maps'],
 ];
 
 function renderAccessPanel(): string {
@@ -110,7 +121,7 @@ function renderAccessPanel(): string {
     .join('');
   return `
     <div class="auth-form access-panel">
-      <strong>Who can use the Kitchen and its AI chat</strong>
+      <strong>Who can use the Kitchen, its AI chat and Iso Maps</strong>
       ${rows || '<p class="auth-status">No accounts yet.</p>'}
       <button type="button" class="btn btn-text btn-neutral" id="cancel-panel">Close</button>
     </div>`;
@@ -155,6 +166,7 @@ function renderAuthArea(): string {
     <div class="auth-actions">
       <a href="/notes" class="notes-nav-link">📌 Notes</a>
       ${state.user.permissions?.includes('recipes') ? '<a href="/recipes" class="notes-nav-link">🍳 Kitchen</a>' : ''}
+      ${state.user.permissions?.includes('maps') ? '<a href="/maps" class="notes-nav-link">🗺️ Maps</a>' : ''}
       <span class="auth-status">Signed in as <strong>${escapeHtml(state.user.username)}</strong>${state.user.isGuest ? ' (guest)' : ''} (${escapeHtml(state.user.role)})</span>
       <button type="button" class="btn btn-stroke btn-neutral" id="toggle-change-password">Change password</button>
       ${state.user.role === 'admin' ? '<button type="button" class="btn btn-stroke btn-neutral" id="toggle-create-user">Create account</button>' : ''}
@@ -212,6 +224,7 @@ function renderUnsafe(): void {
         ${projects.map(renderProjectCard).join('')}
         ${renderNotesCard()}
         ${renderRecipesCard()}
+        ${state.user?.permissions?.includes('maps') ? renderMapsCard() : ''}
         ${renderPlaceholderCard()}
       </div>
 

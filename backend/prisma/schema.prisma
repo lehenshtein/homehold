@@ -29,6 +29,7 @@ model User {
   // have every permission (see middleware/Authentication.ts hasPermission);
   // guest never gets any — it's a shared identity.
   permissions String[] @default([])
+  isoMaps     IsoMap[]
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -380,4 +381,18 @@ model ShoppingItem {
   position Int          @default(0)
 
   @@unique([listId, key])
+}
+
+// Iso Maps (/maps): isometric map editor. `data` is the whole map
+// (size, cells, colours, view options) as the frontend's MapData.
+model IsoMap {
+  id        String   @id @default(uuid())
+  ownerId   String
+  owner     User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name      String
+  data      Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([ownerId, updatedAt])
 }

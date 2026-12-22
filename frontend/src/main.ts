@@ -12,6 +12,8 @@ function route(): void {
   } else if (window.location.pathname.startsWith('/recipes')) {
     // Lazy chunk: its fonts and stylesheet only load on this page.
     void import('./pages/recipes').then((m) => m.initRecipes());
+  } else if (window.location.pathname.startsWith('/maps')) {
+    void import('./pages/maps').then((m) => m.initMaps());
   } else {
     void initLanding();
   }

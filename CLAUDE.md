@@ -686,6 +686,47 @@ them, database will break?" reasoning: either `ALTER ROLE ... WITH
 PASSWORD` inside Postgres and update `.env` to match, or (only if there's
 no real data yet) `docker compose down -v` to wipe and reinit clean.
 
+## Iso Maps ("/maps") — MVP (2026-12-22)
+
+Personal isometric map builder for tabletop sessions. Spec:
+`docs/superpowers/specs/2026-12-22-iso-maps-design.md`, plan:
+`docs/superpowers/plans/2026-12-22-iso-maps-mvp.md`.
+
+- **Access**: permission `maps` (admins implicitly). Landing card + nav
+  link only for users who have it; Access panel has an "Iso Maps" box.
+- **Backend** `backend/src/apps/isomap/isomap.router.ts`, model `IsoMap`
+  (ownerId, name, data Json). `/isomap` list/get/create/update/duplicate/
+  delete; other users' maps are 404. `data` must have a `cells` array and be
+  ≤ 3 MB; 200 maps per user. `/isomap` has its own 4 MB JSON parser,
+  mounted before the global 100 KB one.
+- **Frontend** lazy chunk `pages/maps.ts` + `src/maps/`:
+  `geometry.ts` (2:1 iso, cell 64×32, level 32 px; anchor = bottom vertex of
+  the floor diamond), `model.ts` (pure MapData ops + snapshot History),
+  `draw.ts` (Pen drawing kit + shared patterns), `tiles.ts` (catalogue),
+  `render.ts` (map → svg), `pdf.ts` (jspdf + svg2pdf, lazy).
+- **Tile contract**: only `var(--ink)`, `var(--shade)`, `var(--paper)`,
+  `none` or the shared `url(#iso-…)` patterns; no opacity/style/images.
+  `tiles.test.ts` enforces it. Export inlines the colours (svg2pdf can't read
+  CSS vars).
+- **Slots**: floor, wallN, wallW, object, ceiling. Walls live on a cell's
+  back edges; the editor picks the edge nearest the pointer (front edges go
+  to the neighbour cell). Walls are 64 px (2 levels = one storey) and ignore
+  rotation except mirroring. Terrain blocks (hill, cliff) draw down to the
+  level below.
+- **Editor rendering**: each tile kind goes once into `<defs>` and cells
+  `<use>` it (a full 48×48 map is ~160 KB of SVG); export inlines the tiles.
+  Composed props are depth-sorted by `Pen` so all four rotations draw right.
+  Autosave goes through `src/maps/saver.ts` (debounce, one request at a
+  time, backoff on errors, `flush()` before leaving the editor).
+- **Floor bases** (`view.base`: none / thin 8 px / tall 32 px, two exclusive
+  toggles in the editor): side walls under floor tiles, drawn only on open
+  +u/+v edges (no floor next to it on the same level). Tiles with
+  `solid: true` (hill, cliff) keep their own sides; `baseTex` picks the side
+  texture.
+- Not yet: Opus-drawn detailed tiles, room generator (spec stages 2–3),
+  cutaway-walls toggle, PDF title line, a map `version` (two open tabs of the
+  same map overwrite each other), faster repaint for very large maps.
+
 ## Shared Database — Open Decision
 
 The Postgres instance (`homehold-db`) is meant to be **shared by every pet

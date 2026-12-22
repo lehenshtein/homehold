@@ -11,6 +11,7 @@ export const describeDb = process.env.TEST_DB_AVAILABLE === '1' ? describe : des
 export async function resetData() {
   // Order matters for FKs; User last.
   await prisma.$transaction([
+    prisma.isoMap.deleteMany(),
     prisma.aiRequest.deleteMany(),
     prisma.recipeFavorite.deleteMany(),
     prisma.recipeDislike.deleteMany(),
