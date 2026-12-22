@@ -47,8 +47,8 @@ export async function exportPdf(map: MapData, name: string, o: PageOpts): Promis
     const [, , vw, vh] = svg.getAttribute('viewBox')!.split(' ').map(Number);
     const fit = fitToPage(vw, vh, w, h);
     const doc = new jsPDF({ unit: 'mm', format: [w, h], orientation: w > h ? 'landscape' : 'portrait' });
-    // page background in the map's paper colour
-    doc.setFillColor(map.colors.paper);
+    // the sheet is always white
+    doc.setFillColor('#FFFFFF');
     doc.rect(0, 0, w, h, 'F');
     await svg2pdf(svg, doc, { x: fit.x, y: fit.y, width: vw * fit.scale, height: vh * fit.scale });
     doc.setProperties({ title: name, creator: 'Homehold Iso Maps' });

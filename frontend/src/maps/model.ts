@@ -13,6 +13,8 @@ export interface Cell {
   slot: Slot;
   tile: string;
   rot: number;
+  /** walls only: drawn cut low so you can see past them */
+  low?: boolean;
 }
 
 export type FloorBase = 'none' | 'thin' | 'tall';
@@ -64,10 +66,12 @@ export function normaliseMap(d: Partial<MapData> | null | undefined): MapData {
     const v = src.colors?.[k];
     if (typeof v === 'string' && HEX.test(v)) colors[k] = v;
   }
-  const cells = (Array.isArray(src.cells) ? src.cells : []).filter(
-    (c): c is Cell =>
-      !!c && typeof c.tile === 'string' && SLOTS.includes(c.slot) && Number.isInteger(c.rot) && inBounds(base, c.x, c.y, c.z, c.slot),
-  );
+  const cells = (Array.isArray(src.cells) ? src.cells : [])
+    .filter(
+      (c): c is Cell =>
+        !!c && typeof c.tile === 'string' && SLOTS.includes(c.slot) && Number.isInteger(c.rot) && inBounds(base, c.x, c.y, c.z, c.slot),
+    )
+    .map(({ x, y, z, slot, tile, rot, low }) => ({ x, y, z, slot, tile, rot, ...(low === true ? { low: true } : {}) }));
   return { ...base, cells, colors, view: {
       grid: src.view?.grid ?? base.view.grid,
       ceiling: src.view?.ceiling ?? base.view.ceiling,

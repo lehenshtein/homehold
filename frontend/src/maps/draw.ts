@@ -41,6 +41,15 @@ export class Pen {
     return this;
   }
 
+  /** which screen side a local face ends up on after rotation: '+u' (right), '+v' (left) or null (hidden) */
+  facing(face: '+u' | '+v' | '-u' | '-v'): '+u' | '+v' | null {
+    let [a, b] = ({ '+u': [1, 0], '-u': [-1, 0], '+v': [0, 1], '-v': [0, -1] } as const)[face] as [number, number];
+    if (this.mirror) a = -a;
+    if (this.swap) [a, b] = [b, a];
+    for (let i = 0; i < this.rot; i++) [a, b] = [-b, a];
+    return a === 1 && b === 0 ? '+u' : a === 0 && b === 1 ? '+v' : null;
+  }
+
   /** is the local face with outward normal +u / +v / -u / -v facing the viewer after rotation? */
   visible(face: '+u' | '+v' | '-u' | '-v'): boolean {
     let [a, b] = ({ '+u': [1, 0], '-u': [-1, 0], '+v': [0, 1], '-v': [0, -1] } as const)[face] as [number, number];

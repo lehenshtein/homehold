@@ -4,10 +4,11 @@ import { fetchMe, isLoggedIn, type CurrentUser } from '../auth';
 import { escapeHtml } from '../dom-utils';
 import { mapsApi, type IsoMapRecord, type MapSummary } from '../maps/api';
 import { toCell } from '../maps/geometry';
-import { cellsAt, emptyMap, erase, History, MAX_LEVEL, MAX_SIZE, normaliseMap, place, rotate, type Cell, type MapData, type Slot } from '../maps/model';
+import { cellsAt, emptyMap, erase, History, MAX_LEVEL, MAX_SIZE, normaliseMap, rotate, type Cell, type MapData, type Slot } from '../maps/model';
 import { Saver, type SaveStatus } from '../maps/saver';
 import { renderMapSvg } from '../maps/render';
-import { GROUP_NAMES, slotFor, THEMES, TILES, tileById, type Group, type ThemeId, type TileDef } from '../maps/tiles';
+import { placeTile } from '../maps/place';
+import { GROUP_NAMES, THEMES, TILES, tileById, type Group, type ThemeId, type TileDef } from '../maps/tiles';
 import { patternDefs } from '../maps/draw';
 
 // homehold.website/maps — Iso Maps: a personal isometric map builder.
@@ -27,6 +28,8 @@ interface Editor {
   group: Group;
   tileId: string;
   rot: number;
+  /** new walls are placed cut low */
+  wallLow: boolean;
   level: number;
   zoom: number;
   panX: number;
@@ -174,7 +177,7 @@ async function openEditor(id: string): Promise<void> {
   const first = TILES[0];
   ed = {
     id, name: rec.name, map, history: new History(), tool: 'place', theme: first.theme, group: first.group, tileId: first.id,
-    rot: 0, level: 0, zoom: 1, panX: 0, panY: 0,
+    rot: 0, wallLow: false, level: 0, zoom: 1, panX: 0, panY: 0,
     saver: new Saver({
       snapshot: () => ({ name: ed!.name, data: ed!.map }),
       save: async (v) => {
@@ -188,7 +191,7 @@ async function openEditor(id: string): Promise<void> {
 }
 
 function themeTiles(theme: ThemeId, group: Group): TileDef[] {
-  return TILES.filter((t) => t.theme === theme && t.group === group);
+  return TILES.filter((t) => t.theme === theme && t.group === group && !t.hidden);
 }
 
 function thumb(t: TileDef, rot = 0): string {
@@ -216,6 +219,14 @@ function renderEditor(): void {
         <select id="im-theme">${THEMES.map((t) => `<option value="${t.id}" ${t.id === e.theme ? 'selected' : ''}>${t.name}</option>`).join('')}</select>
       </label>
       <div class="im-groups" id="im-groups">${th.groups.map((g) => `<button data-group="${g}" class="${g === e.group ? 'on' : ''}">${GROUP_NAMES[g]}</button>`).join('')}</div>
+      <div class="im-rotbar">
+        <button id="im-rot-l" aria-label="Повернути проти годинникової">↺</button>
+        <span>Поворот <b id="im-rot-p"></b></span>
+        <button id="im-rot-r" aria-label="Повернути за годинниковою">↻</button>
+      </div>
+      <div class="im-seg im-wallmode" id="im-wallmode" title="Як ставити нові стіни">
+        <button data-low="0" class="${e.wallLow ? '' : 'on'}">Висока стіна</button><button data-low="1" class="${e.wallLow ? 'on' : ''}">Низька стіна</button>
+      </div>
       <div class="im-tiles" id="im-tiles"></div>
     </aside>
     <div class="im-tools">
@@ -229,7 +240,7 @@ function renderEditor(): void {
       <label class="im-check" title="Стінка на цілий рівень під підлогою на відкритих краях"><input type="checkbox" id="im-base-tall" ${e.map.view.base === 'tall' ? 'checked' : ''}> Високий борт</label>
       <label class="im-color">Лінії <input type="color" id="im-ink" value="${e.map.colors.ink}"></label>
       <label class="im-color">Тінь <input type="color" id="im-shade" value="${e.map.colors.shade}"></label>
-      <label class="im-color">Фон <input type="color" id="im-paper" value="${e.map.colors.paper}"></label>
+      <label class="im-color" title="Колір світлих граней тайлів; аркуш завжди білий">Фон тайлів <input type="color" id="im-paper" value="${e.map.colors.paper}"></label>
       <span class="im-zoom"><button id="im-zout" aria-label="Віддалити">−</button><button id="im-zfit">100%</button><button id="im-zin" aria-label="Наблизити">+</button></span>
     </div>
     <main class="im-stage" id="im-stage"><div class="im-canvas" id="im-canvas"></div><svg class="im-hover" id="im-hover"></svg></main>
@@ -290,6 +301,9 @@ function renderStatus(): void {
   s.title = s.textContent;
   document.getElementById('im-level-v')!.textContent = String(e.level);
   document.getElementById('im-rot-v')!.textContent = `${e.rot * 90}°`;
+  document.getElementById('im-rot-p')!.textContent = `${e.rot * 90}°`;
+  document.querySelectorAll<HTMLButtonElement>('[data-low]').forEach((b) => b.classList.toggle('on', (b.dataset.low === '1') === e.wallLow));
+  document.getElementById('im-wallmode')!.hidden = tileById(e.tileId)?.slot !== 'wall';
   document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach((b) => b.classList.toggle('on', b.dataset.tool === e.tool));
   document.getElementById('im-stage')!.dataset.tool = e.tool;
 }
@@ -350,9 +364,9 @@ function act(clientX: number, clientY: number, dragging: boolean): void {
   if (e.tool === 'place' && tile) {
     if (tile.slot === 'wall') {
       const w = wallTarget(h);
-      commit(place(e.map, { x: w.x, y: w.y, z: e.level, slot: w.slot, tile: tile.id, rot: e.rot }));
+      commit(placeTile(e.map, tile, { x: w.x, y: w.y, z: e.level }, e.rot, { wallSlot: w.slot as 'wallN' | 'wallW', low: e.wallLow }));
     } else {
-      commit(place(e.map, { x: h.x, y: h.y, z: e.level, slot: slotFor(tile, 'wallN'), tile: tile.id, rot: e.rot }));
+      commit(placeTile(e.map, tile, { x: h.x, y: h.y, z: e.level }, e.rot, {}));
     }
     return;
   }
@@ -362,9 +376,10 @@ function act(clientX: number, clientY: number, dragging: boolean): void {
   if (dragging) return;
   if (e.tool === 'rotate' && top) commit(rotate(e.map, top.x, top.y, top.z, top.slot));
   if (e.tool === 'pick' && top) {
-    const t = tileById(top.tile);
+    // a hidden part (car half) picks the whole object it belongs to
+    const t = TILES.find((x) => x.parts?.some((p) => p.tile === top.tile)) ?? tileById(top.tile);
     if (!t) return;
-    Object.assign(e, { theme: t.theme, group: t.group, tileId: t.id, rot: top.rot, tool: 'place' as Tool });
+    Object.assign(e, { theme: t.theme, group: t.group, tileId: t.id, rot: top.rot, tool: 'place' as Tool, wallLow: !!top.low });
     renderEditor();
   }
 }
@@ -475,6 +490,18 @@ function wireEditor(): void {
     renderStatus();
   };
   $('im-rot').addEventListener('click', rot);
+  $('im-rot-r').addEventListener('click', rot);
+  $('im-rot-l').addEventListener('click', () => {
+    e.rot = (e.rot + 3) % 4;
+    renderTiles();
+    renderStatus();
+  });
+  $('im-wallmode').addEventListener('click', (ev) => {
+    const b = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-low]');
+    if (!b) return;
+    e.wallLow = b.dataset.low === '1';
+    renderStatus();
+  });
   $('im-sheet').addEventListener('click', () => document.body.classList.toggle('im-sheet-open'));
   const level = (d: number) => {
     e.level = Math.max(0, Math.min(MAX_LEVEL, e.level + d));

@@ -4,7 +4,7 @@ import type { Slot } from './model';
 import { INK, PAPER, Pen, SHADE } from './draw';
 
 export type ThemeId = 'home' | 'industrial' | 'nature' | 'street';
-export type Group = 'floor' | 'wall' | 'door' | 'window' | 'stairs' | 'furniture' | 'kitchen' | 'bathroom' | 'props' | 'ceiling' | 'ground' | 'water' | 'rocks' | 'plants' | 'fences' | 'vehicles' | 'machines';
+export type Group = 'floor' | 'wall' | 'door' | 'window' | 'stairs' | 'furniture' | 'kitchen' | 'bathroom' | 'props' | 'ceiling' | 'ground' | 'water' | 'rocks' | 'plants' | 'fences' | 'vehicles' | 'machines' | 'slopes';
 export type TileSlot = 'floor' | 'wall' | 'object' | 'ceiling';
 
 export interface TileDef {
@@ -13,11 +13,18 @@ export interface TileDef {
   group: Group;
   name: string;
   slot: TileSlot;
-  svg: (rot: number, slot: Slot) => string;
+  /** open: bit 1 = nothing at the same level on the screen-right (+x), bit 2 = on the screen-left (+y); only for `sides` tiles */
+  svg: (rot: number, slot: Slot, open?: number) => string;
+  /** the tile draws its own side faces only where they are exposed (slopes) */
+  sides?: boolean;
   /** terrain block that already draws its own sides (no floor base) */
   solid?: boolean;
   /** texture for the floor base sides */
   baseTex?: 'stipple' | 'dense' | 'plain';
+  /** not offered in the picker (e.g. halves of a two-cell object) */
+  hidden?: boolean;
+  /** a multi-cell object: placing it places these tiles at offsets (rotated with it) */
+  parts?: Array<{ tile: string; du: number; dv: number }>;
 }
 
 
@@ -82,5 +89,5 @@ export function crateInto(p: Pen, u0: number, v0: number, s: number, h: number):
 }
 
 
-export const T = (id: string, theme: ThemeId, group: Group, name: string, slot: TileSlot, svg: (rot: number, slot: Slot) => string, extra: Partial<TileDef> = {}): TileDef => ({ id, theme, group, name, slot, svg, ...extra });
+export const T = (id: string, theme: ThemeId, group: Group, name: string, slot: TileSlot, svg: (rot: number, slot: Slot, open?: number) => string, extra: Partial<TileDef> = {}): TileDef => ({ id, theme, group, name, slot, svg, ...extra });
 

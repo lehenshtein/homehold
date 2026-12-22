@@ -718,6 +718,16 @@ Personal isometric map builder for tabletop sessions. Spec:
   Composed props are depth-sorted by `Pen` so all four rotations draw right.
   Autosave goes through `src/maps/saver.ts` (debounce, one request at a
   time, backoff on errors, `flush()` before leaving the editor).
+- **Placing** goes through `src/maps/place.ts` `placeTile()`: walls on the
+  chosen edge, high or `low: true` (cut at 16 px by a clipPath with a hatched
+  cap, so you see past it); multi-cell tiles (`parts`, e.g. `st-car`) place
+  all their halves or nothing. Halves are `hidden` from the picker; the pipette
+  on a half selects the whole object.
+- **Colours**: the sheet (editor and PDF page) is always white; `colors.paper`
+  ("Фон тайлів") only paints the tiles' light faces.
+- **Slopes** (`nat-slope*`, `nat-steps`) sit at the upper level and fall one
+  level. Tiles with `sides: true` get an open-sides mask as `svg(rot, slot,
+  open)` and draw a side only where no floor continues next to it.
 - **Tile modules**: `src/maps/tiles.ts` (base set, drawn by hand) plus
   `src/maps/tiles/{home,industrial,nature,street}.ts` (drawn by Opus 5.6
   through the same Pen kit, 2026-12-22). Shared types, `T()`, `wall()` and

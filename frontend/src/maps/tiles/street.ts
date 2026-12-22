@@ -604,8 +604,14 @@ export const STREET_TILES: TileDef[] = [
   T('st-shopfront', 'street', 'window', 'Вітрина', 'wall', (r, s) => shopfront(r, s)),
   T('st-entrance', 'street', 'door', 'Вхідні двері', 'wall', (r, s) => entrance(r, s)),
   T('st-fence', 'street', 'fences', 'Металевий паркан', 'wall', (r, s) => fence(r, s)),
-  T('st-car-front', 'street', 'vehicles', 'Авто (передня половина)', 'object', (r) => carFront(r)),
-  T('st-car-rear', 'street', 'vehicles', 'Авто (задня половина)', 'object', (r) => carRear(r)),
+  // the whole car, offered in the picker: placing it places both halves (rear here, front one cell ahead)
+  T('st-car', 'street', 'vehicles', 'Авто', 'object', (r) => {
+    // picker thumbnail only: both halves, shifted half a cell back/forward along the car
+    const [fx, fy] = [[16, 8], [-16, 8], [-16, -8], [16, -8]][((r % 4) + 4) % 4];
+    return `<g transform="scale(0.7) translate(${-fx},${-fy + 6})">${carRear(r)}</g><g transform="scale(0.7) translate(${fx},${fy + 6})">${carFront(r)}</g>`;
+  }, { parts: [{ tile: 'st-car-rear', du: 0, dv: 0 }, { tile: 'st-car-front', du: 1, dv: 0 }] }),
+  T('st-car-front', 'street', 'vehicles', 'Авто (передня половина)', 'object', (r) => carFront(r), { hidden: true }),
+  T('st-car-rear', 'street', 'vehicles', 'Авто (задня половина)', 'object', (r) => carRear(r), { hidden: true }),
   T('st-bike', 'street', 'vehicles', 'Велосипед', 'object', (r) => bike(r)),
   T('st-scooter', 'street', 'vehicles', 'Мопед', 'object', (r) => scooter(r)),
   T('st-bench', 'street', 'props', 'Лавка', 'object', (r) => bench(r)),

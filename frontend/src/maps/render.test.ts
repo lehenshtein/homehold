@@ -95,3 +95,36 @@ describe('floor base (side walls under the floor)', () => {
     expect(renderMapSvg({ ...m, view: { ...m.view, base: 'tall' } }, { grid: false, level: null, forExport: true })).not.toContain('class="base');
   });
 });
+
+describe('sheet vs tile colours', () => {
+  it('the sheet is always white; the paper colour only paints tiles', () => {
+    const m = place(emptyMap(3, 3), { x: 1, y: 1, z: 0, slot: 'floor', tile: 'home-tile', rot: 0 });
+    const tinted = { ...m, colors: { ...m.colors, paper: '#ffeedd' } };
+    const ex = renderMapSvg(tinted, { grid: false, level: null, forExport: true });
+    expect(ex).toMatch(/<rect [^>]*fill="#FFFFFF"/);
+    expect(ex).toContain('#ffeedd');
+    expect(renderMapSvg(tinted, { grid: false, level: 0, forExport: false })).toMatch(/<rect [^>]*fill="#FFFFFF"/);
+  });
+});
+
+describe('low walls', () => {
+  it('a low wall is cut with a clip and gets a cap; a high wall is whole', () => {
+    const wall = (low?: boolean) => place(emptyMap(3, 3), { x: 1, y: 1, z: 0, slot: 'wallN', tile: 'home-wall', rot: 0, ...(low ? { low } : {}) });
+    const lo = renderMapSvg(wall(true), { grid: false, level: null, forExport: true });
+    const hi = renderMapSvg(wall(), { grid: false, level: null, forExport: true });
+    expect(lo).toContain('clip-path="url(#iso-low-wallN)"');
+    expect(lo).toContain('class="cap"');
+    expect(hi).not.toContain('clip-path');
+    expect(renderMapSvg({ ...wall(true), cells: wall(true).cells.map((c) => ({ ...c, slot: 'wallW' as const })) }, { grid: false, level: null, forExport: true })).toContain('url(#iso-low-wallW)');
+  });
+});
+
+describe('slopes', () => {
+  it('a slope hides its side where the next cell continues the terrain', () => {
+    const one = place(emptyMap(4, 4), { x: 1, y: 1, z: 1, slot: 'floor', tile: 'nat-slope', rot: 1 });
+    const row = place(one, { x: 2, y: 1, z: 1, slot: 'floor', tile: 'nat-slope', rot: 1 });
+    const count = (m: typeof one) => (renderMapSvg(m, { grid: false, level: null, forExport: true }).match(/fill="var\(--shade\)"|fill="#BDBDBD"/g) ?? []).length;
+    // the right-hand cheek of the first slope disappears when a second slope sits next to it
+    expect(count(row)).toBe(count(one));
+  });
+});

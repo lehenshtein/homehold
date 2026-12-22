@@ -30,6 +30,7 @@ export const GROUP_NAMES: Record<Group, string> = {
   fences: 'Огорожі',
   vehicles: 'Транспорт',
   machines: 'Обладнання',
+  slopes: 'Схили',
 };
 
 /* THEMES is built after the catalogue (groups in order of first tile) */
@@ -112,6 +113,65 @@ function cliff(_rot: number): string {
   }
   // ledge line on the top
   p.seg(0.1, 0.55, 0, 0.5, 0.75, 0, 0.8);
+  return p.toString();
+}
+
+
+// ---------- slopes (terrain going down one level; placed at the upper level) ----------
+
+type Face = '+u' | '+v' | '-u' | '-v';
+
+/** a terrain block whose top corners sit at heights h = [h00, h10, h11, h01] (0 = this level, -32 = level below) */
+function slope(rot: number, h: [number, number, number, number], kind: 'grass' | 'rock', diag: 'a' | 'b' = 'a', open = 3): string {
+  const p = new Pen(rot, false, false, false);
+  const B = -32;
+  const [h00, h10, h11, h01] = h;
+  const sides: Array<[Face, Array<[number, number, number]>]> = [
+    ['-u', [[0, 0, h00], [0, 1, h01], [0, 1, B], [0, 0, B]]],
+    ['-v', [[0, 0, h00], [1, 0, h10], [1, 0, B], [0, 0, B]]],
+    ['+u', [[1, 0, h10], [1, 1, h11], [1, 1, B], [1, 0, B]]],
+    ['+v', [[0, 1, h01], [1, 1, h11], [1, 1, B], [0, 1, B]]],
+  ];
+  for (const [face, q] of sides) {
+    const on = p.facing(face);
+    // a side is drawn only where no terrain continues next to it
+    if (!on || q.every(([, , w]) => w <= B) || !(open & (on === '+u' ? 1 : 2))) continue;
+    const pts = q;
+    p.quad(pts, on === '+u' ? SHADE : PAPER, 2);
+    p.shade(pts.map(([u, v, w]) => p.p(u, v, w)), kind === 'rock' ? STIPPLE_DENSE : STIPPLE);
+  }
+  // top as two triangles, split on the diagonal that keeps the surface honest
+  const tri: Array<Array<[number, number, number]>> =
+    diag === 'a'
+      ? [[[0, 0, h00], [1, 0, h10], [1, 1, h11]], [[0, 0, h00], [1, 1, h11], [0, 1, h01]]]
+      : [[[0, 0, h00], [1, 0, h10], [0, 1, h01]], [[1, 0, h10], [1, 1, h11], [0, 1, h01]]];
+  const rnd = rng(31 + rot);
+  // a plane (straight slope) is one face; a corner is two, split by a thin crease
+  const planar = h00 + h11 === h10 + h01;
+  for (const t of planar ? [[[0, 0, h00], [1, 0, h10], [1, 1, h11], [0, 1, h01]] as Array<[number, number, number]>] : tri) {
+    const flat = t.every(([, , w]) => w === t[0][2]);
+    p.quad(t, PAPER, planar ? 2 : 0.8);
+    if (kind === 'rock') p.shade(t.map(([u, v, w]) => p.p(u, v, w)), STIPPLE);
+    else if (!flat) p.shade(t.map(([u, v, w]) => p.p(u, v, w)), HATCH);
+  }
+  // re-draw the outer edges of the top heavier
+  p.quad([[0, 0, h00], [1, 0, h10], [1, 1, h11], [0, 1, h01]], 'none', 2);
+  if (kind === 'grass')
+    for (let i = 0; i < 5; i++) {
+      const u = 0.15 + rnd() * 0.7, v = 0.15 + rnd() * 0.7;
+      // height on the surface by bilinear blend of the corners
+      const w = h00 * (1 - u) * (1 - v) + h10 * u * (1 - v) + h11 * u * v + h01 * (1 - u) * v;
+      const [x, y] = p.p(u, v, w);
+      p.path(`M${x - 2.5},${y} l1.2,-3.5 M${x + 0.5},${y} l0,-4.5 M${x + 3},${y} l-1.2,-3.5`, 'none', 0.9);
+    }
+  return p.toString();
+}
+
+function terrainSteps(rot: number): string {
+  const p = new Pen(rot);
+  for (let i = 0; i < 4; i++) {
+    p.box(i / 4, 0, (i + 1) / 4, 1, -32, -i * 8, { left: PAPER, right: SHADE, texLeft: STIPPLE, texRight: STIPPLE_DENSE });
+  }
   return p.toString();
 }
 
@@ -346,6 +406,11 @@ const BASE_TILES: TileDef[] = [
   T('nat-gravel', 'nature', 'ground', 'Гравій', 'floor', (r) => ground(r, 'gravel', 3), { baseTex: 'dense' }),
   T('nat-hill', 'nature', 'ground', 'Пагорб (рівень)', 'floor', (r) => hill(r), { solid: true }),
   T('nat-cliff', 'nature', 'rocks', 'Скеля (2 рівні)', 'floor', (r) => cliff(r), { solid: true }),
+  T('nat-slope', 'nature', 'slopes', 'Схил', 'floor', (r, _s, o) => slope(r, [0, -32, -32, 0], 'grass', 'a', o), { solid: true, sides: true }),
+  T('nat-slope-out', 'nature', 'slopes', 'Схил — зовнішній кут', 'floor', (r, _s, o) => slope(r, [0, -32, -32, -32], 'grass', 'a', o), { solid: true, sides: true }),
+  T('nat-slope-in', 'nature', 'slopes', 'Схил — внутрішній кут', 'floor', (r, _s, o) => slope(r, [0, 0, -32, 0], 'grass', 'b', o), { solid: true, sides: true }),
+  T('nat-slope-rock', 'nature', 'slopes', 'Кам’янистий схил', 'floor', (r, _s, o) => slope(r, [0, -32, -32, 0], 'rock', 'a', o), { solid: true, sides: true }),
+  T('nat-steps', 'nature', 'slopes', 'Сходинки в схилі', 'floor', (r) => terrainSteps(r), { solid: true }),
   T('nat-cave-wall', 'nature', 'wall', 'Стіна печери', 'wall', (r, s) => caveWall(r, s)),
   T('nat-boulder', 'nature', 'rocks', 'Валун', 'object', (r) => boulder(r)),
   T('nat-stones', 'nature', 'rocks', 'Каміння', 'object', (r) => boulder(r, 40, 0.5)),

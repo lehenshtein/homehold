@@ -54,6 +54,19 @@ function gridMarkup(m: MapData, z: number): string {
   return `<path class="grid" d="${lines.join('')}" fill="none" stroke="var(--ink)" stroke-width="0.6" stroke-dasharray="2 3"/>`;
 }
 
+// Low walls: the wall tile clipped to the cell's column below LOW_H, with
+// a hatched cap where it was cut (like a section in a floor plan).
+const LOW_H = 16;
+const lp = (u: number, v: number, w: number) => `${Math.round((u - v) * 320) / 10},${Math.round(((u + v) * 16 - 32 - w) * 10) / 10}`;
+const COLUMN = [lp(-0.1, -0.1, LOW_H), lp(1.1, -0.1, LOW_H), lp(1.1, -0.1, -80), lp(1.1, 1.1, -80), lp(-0.1, 1.1, -80), lp(-0.1, 1.1, LOW_H)].join(' ');
+const LOW_CLIPS = ['wallN', 'wallW'].map((s) => `<clipPath id="iso-low-${s}" clipPathUnits="userSpaceOnUse"><polygon points="${COLUMN}"/></clipPath>`).join('');
+function lowCap(slot: 'wallN' | 'wallW'): string {
+  const T = 0.12;
+  const q = slot === 'wallN' ? [lp(0, 0, LOW_H), lp(1, 0, LOW_H), lp(1, T, LOW_H), lp(0, T, LOW_H)] : [lp(0, 0, LOW_H), lp(T, 0, LOW_H), lp(T, 1, LOW_H), lp(0, 1, LOW_H)];
+  const pts = q.join(' ');
+  return `<g class="cap"><polygon points="${pts}" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5" stroke-linejoin="round"/><polygon points="${pts}" fill="url(#iso-hatch)" stroke="none"/></g>`;
+}
+
 // Tile markup depends only on (tile, rotation, slot): build each once.
 const cache = new Map<string, string>();
 const BASE_DEPTH = { thin: 8, tall: 32 } as const;
@@ -64,7 +77,7 @@ function tileMarkup(id: string, rot: number, slot: Cell['slot'], base: MapData['
   let v = cache.get(k);
   if (v === undefined) {
     const t = tileById(id);
-    v = t ? t.svg(rot, slot) : '';
+    v = t ? (t.sides ? t.svg(rot, slot, mask) : t.svg(rot, slot)) : '';
     if (t && base !== 'none' && mask) v = floorBase(!!(mask & 1), !!(mask & 2), BASE_DEPTH[base], base, t.baseTex) + v;
     cache.set(k, v);
   }
@@ -82,9 +95,11 @@ export function renderMapSvg(m: MapData, o: RenderOpts): string {
   const defIds = new Map<string, string>();
   // floor bases: sides only where no floor continues at the same level
   const base = m.view.base ?? 'none';
-  const floors = new Set(base === 'none' ? [] : m.cells.filter((c) => c.slot === 'floor').map((c) => `${c.x},${c.y},${c.z}`));
+  const floors = new Set(m.cells.filter((c) => c.slot === 'floor').map((c) => `${c.x},${c.y},${c.z}`));
   const maskOf = (c: Cell) => {
-    if (base === 'none' || c.slot !== 'floor' || tileById(c.tile)?.solid) return 0;
+    if (c.slot !== 'floor') return 0;
+    const t = tileById(c.tile);
+    if (!t?.sides && (base === 'none' || t?.solid)) return 0;
     return (floors.has(`${c.x + 1},${c.y},${c.z}`) ? 0 : 1) | (floors.has(`${c.x},${c.y + 1},${c.z}`) ? 0 : 2);
   };
   const draw = (list: typeof cells) =>
@@ -94,14 +109,16 @@ export function renderMapSvg(m: MapData, o: RenderOpts): string {
       if (!markup) return '';
       const { sx, sy } = toScreen(c.x, c.y, c.z);
       const above = o.level !== null && c.z > o.level ? ' class="above"' : '';
-      if (o.forExport) return `<g transform="translate(${sx},${sy})"${above}>${markup}</g>`;
+      const low = c.low && (c.slot === 'wallN' || c.slot === 'wallW');
+      if (o.forExport && !low) return `<g transform="translate(${sx},${sy})"${above}>${markup}</g>`;
       const key = `${c.tile}|${c.rot}|${c.slot}|${base}|${mask}`;
       let id = defIds.get(key);
-      if (!id) {
+      if (!id && !o.forExport) {
         id = `t${defIds.size}`;
         defIds.set(key, id);
         defs.set(id, markup);
       }
+      if (low) return `<g transform="translate(${sx},${sy})"${above}><g clip-path="url(#iso-low-${c.slot})">${o.forExport ? markup : `<use href="#${id}"/>`}</g>${lowCap(c.slot as 'wallN' | 'wallW')}</g>`;
       return `<use href="#${id}" transform="translate(${sx},${sy})"${above}/>`;
     }).join('');
   // the grid sits on its level: over everything lower, under the rest
@@ -109,7 +126,8 @@ export function renderMapSvg(m: MapData, o: RenderOpts): string {
 
   const { ink, shade, paper } = m.colors;
   const tileDefs = [...defs].map(([id, markup]) => `<g id="${id}">${markup}</g>`).join('');
-  let body = `<defs>${patternDefs()}${tileDefs}</defs><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="var(--paper)"/>${parts.join('')}`;
+  // the sheet is always white; --paper only paints the tiles' light faces
+  let body = `<defs>${patternDefs()}${LOW_CLIPS}${tileDefs}</defs><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="#FFFFFF"/>${parts.join('')}`;
   if (o.forExport) {
     body = body.split('var(--ink)').join(ink).split('var(--shade)').join(shade).split('var(--paper)').join(paper);
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${b.x} ${b.y} ${b.w} ${b.h}" width="${b.w}" height="${b.h}">${body}</svg>`;
