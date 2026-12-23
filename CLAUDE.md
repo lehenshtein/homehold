@@ -42,6 +42,7 @@ frontend/          # vanilla TS + Vite, no client router — see "Routing" below
     landing.ts          # hero (auth UI) + project grid
     notes.ts             # pinboard app (see "Notes feature" below)
   src/auth.ts         # login/guestLogin/logout/changePassword/createUser/fetchMe
+  src/pages/sdd.ts + src/sdd/  # /sdd: public bilingual (UA/EN) SDD handbook digest + setup checklist; text in sdd/content.ts, checks in localStorage
   src/notes-api.ts     # typed client for /note/* endpoints
   src/api.ts            # fetch wrapper: base /api, injects token, throws on non-2xx
   src/dom-utils.ts        # escapeHtml, formValue, onFormSubmit (shared safe-form-read helper)

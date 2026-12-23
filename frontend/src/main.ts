@@ -14,6 +14,8 @@ function route(): void {
     void import('./pages/recipes').then((m) => m.initRecipes());
   } else if (window.location.pathname.startsWith('/maps')) {
     void import('./pages/maps').then((m) => m.initMaps());
+  } else if (window.location.pathname.startsWith('/sdd')) {
+    void import('./pages/sdd').then((m) => m.initSdd());
   } else {
     void initLanding();
   }

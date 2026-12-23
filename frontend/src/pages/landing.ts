@@ -127,6 +127,16 @@ function renderAccessPanel(): string {
     </div>`;
 }
 
+function renderSddCard(): string {
+  return `
+    <a class="project-card" href="/sdd">
+      <span class="icon icon-emoji" aria-hidden="true">📐</span>
+      <div class="name">SDD</div>
+      <div class="description">Agentic development: key points &amp; setup checklist</div>
+    </a>
+  `;
+}
+
 function renderPlaceholderCard(): string {
   return `
     <div class="project-card placeholder">
@@ -225,6 +235,7 @@ function renderUnsafe(): void {
         ${renderNotesCard()}
         ${renderRecipesCard()}
         ${state.user?.permissions?.includes('maps') ? renderMapsCard() : ''}
+        ${renderSddCard()}
         ${renderPlaceholderCard()}
       </div>
 
