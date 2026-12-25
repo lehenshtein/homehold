@@ -94,6 +94,34 @@ function renderMapsCard(): string {
   `;
 }
 
+// Separate apps served by nginx next to the hub (own repos and containers):
+// they log in with the Homehold account and check the same permissions.
+function canUse(permission: string): boolean {
+  const u = state.user;
+  if (!u || u.isGuest) return false;
+  return u.role === 'admin' || !!u.permissions?.includes(permission);
+}
+
+function renderHealpmeCard(): string {
+  return `
+    <a class="project-card" href="/healpme/">
+      <span class="icon icon-emoji" aria-hidden="true">🩺</span>
+      <div class="name">healpme</div>
+      <div class="description">Dictation → de-identified medical draft with НК 025/026 codes</div>
+    </a>
+  `;
+}
+
+function renderZseusCard(): string {
+  return `
+    <a class="project-card" href="/zseus/">
+      <span class="icon icon-emoji" aria-hidden="true">⚡</span>
+      <div class="name">zseus</div>
+      <div class="description">SEO &amp; marketing dashboard for DREICH</div>
+    </a>
+  `;
+}
+
 // Admin: grant/revoke feature permissions per account. Each checkbox saves
 // immediately. 'kitchen-ai' (the Kitchen chat) only works together with
 // 'recipes'; the backend checks both.
@@ -101,6 +129,8 @@ const ACCESS: Array<[permission: string, label: string]> = [
   ['recipes', 'Kitchen'],
   ['kitchen-ai', 'Kitchen AI chat'],
   ['maps', 'Iso Maps'],
+  ['healpme', 'healpme'],
+  ['zseus', 'zseus'],
 ];
 
 function renderAccessPanel(): string {
@@ -121,7 +151,7 @@ function renderAccessPanel(): string {
     .join('');
   return `
     <div class="auth-form access-panel">
-      <strong>Who can use the Kitchen, its AI chat and Iso Maps</strong>
+      <strong>Who can use each app</strong>
       ${rows || '<p class="auth-status">No accounts yet.</p>'}
       <button type="button" class="btn btn-text btn-neutral" id="cancel-panel">Close</button>
     </div>`;
@@ -235,6 +265,8 @@ function renderUnsafe(): void {
         ${renderNotesCard()}
         ${renderRecipesCard()}
         ${state.user?.permissions?.includes('maps') ? renderMapsCard() : ''}
+        ${canUse('healpme') ? renderHealpmeCard() : ''}
+        ${canUse('zseus') ? renderZseusCard() : ''}
         ${renderSddCard()}
         ${renderPlaceholderCard()}
       </div>

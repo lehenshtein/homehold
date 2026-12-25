@@ -43,7 +43,7 @@ export const requireAdmin = (req: AuthRequest, res: Response, next: NextFunction
 
 // Feature permissions (User.permissions). Admins implicitly have all of
 // them; the shared guest account never has any.
-export const PERMISSIONS = ['recipes', 'kitchen-ai', 'maps'] as const;
+export const PERMISSIONS = ['recipes', 'kitchen-ai', 'maps', 'healpme', 'zseus'] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
 export function hasPermission(user: User | null | undefined, permission: Permission): boolean {
